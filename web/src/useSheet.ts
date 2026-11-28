@@ -15,7 +15,7 @@ const FLICK_SPEED = 0.45;
  *
  * `peek` is measured from `topRef` (the always-visible part: header and tabs), so it adapts to the content.
  */
-export function useSheet(enabled: boolean) {
+export function useSheet(enabled: boolean, reserveTop = 0) {
   const [snap, setSnap] = useState<Snap>('peek');
   const [viewport, setViewport] = useState(() => window.innerHeight);
   const [peek, setPeek] = useState(160);
@@ -36,7 +36,8 @@ export function useSheet(enabled: boolean) {
     return () => observer.disconnect();
   }, [enabled]);
 
-  const full = Math.round(viewport * 0.9);
+  // At its fullest the sheet stops just below the top bar.
+  const full = Math.round(Math.min(viewport * 0.92, viewport - reserveTop));
   const heights: Record<Snap, number> = { peek: Math.min(peek, full), half: Math.max(peek, Math.round(viewport * 0.52)), full };
   const visible = enabled ? heights[snap] : 0;
 

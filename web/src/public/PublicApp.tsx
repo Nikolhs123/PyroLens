@@ -1,12 +1,15 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 import { type IncidentStatus, type PublicFire, api } from '../api';
 import { Icon } from '../components/Icon';
+import { PanelTabs } from '../components/PanelTabs';
+import { TopBar } from '../components/TopBar';
 import { relativeTime } from '../format';
 import { isCurrent } from '../incidents';
 import { PHONE_QUERY, useCountUp, useMediaQuery } from '../motion';
 import { STATUS } from '../operations';
 import { describePlace, nearestPlace } from '../places';
 import { RATINGS } from '../ratings';
+import { LIVE_HOURS, hoursSince } from '../pulses';
 import { REPORT_COLOR } from '../reports';
 import { type Theme, applyTheme, initialTheme } from '../theme';
 import { usePolling } from '../usePolling';
@@ -16,6 +19,8 @@ import { ReportForm } from './ReportForm';
 
 const REFRESH_MS = 60_000;
 const PANEL_SPACE = 380 + 2 * 14;
+const TOPBAR_SPACE = 82;
+const PHONE_TOPBAR_SPACE = 68;
 const ORDER: IncidentStatus[] = ['active', 'confirmed', 'contained'];
 const PUBLIC_WORD: Partial<Record<IncidentStatus, string>> = {
   active: 'Being fought',
@@ -30,7 +35,7 @@ export function PublicApp() {
   const [reporting, setReporting] = useState(false);
   const [spot, setSpot] = useState<Spot | null>(null);
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const sheet = useSheet(isPhone);
+  const sheet = useSheet(isPhone, PHONE_TOPBAR_SPACE);
   useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
     document.title = 'PyroLens · Fires in Greece';
@@ -54,7 +59,8 @@ export function PublicApp() {
     setSpot(null);
   };
 
-  const insets = isPhone ? { left: 0, bottom: sheet.visible } : { left: PANEL_SPACE, bottom: 0 };
+  const insets = isPhone ? { top: PHONE_TOPBAR_SPACE, left: 0, bottom: sheet.visible } : { top: TOPBAR_SPACE, left: PANEL_SPACE, bottom: 0 };
+  const live = list.some((f) => f.status === 'active' || (f.status !== 'closed' && hoursSince(f.lastSeenAt, now) <= LIVE_HOURS));
 
   return (
     <div className="app public" data-sheet={isPhone ? sheet.snap : undefined} style={{ '--inset-bottom': `${insets.bottom}px` } as CSSProperties}>
@@ -84,6 +90,32 @@ export function PublicApp() {
         </div>
       </main>
 
+      <TopBar
+        home="/public"
+        live={live}
+        busy={false}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        center={
+          <PanelTabs<'fires' | 'report'>
+            tabs={[
+              { id: 'fires', label: 'Fires', count: official.length },
+              { id: 'report', label: isPhone ? 'Report' : 'Report a fire' },
+            ]}
+            current={reporting ? 'report' : 'fires'}
+            onChange={(id) => (id === 'report' ? startReport() : closeReport())}
+            label="Fires or report"
+          />
+        }
+        right={
+          !isPhone && (
+            <a className="topbar-link" href="/">
+              Dispatcher view
+            </a>
+          )
+        }
+      />
+
       <aside className={`panel snap-${sheet.snap}`} ref={sheet.sheetRef} style={sheet.style} aria-label="Fires in Greece">
         <div className="panel-top" ref={sheet.topRef} onPointerDown={sheet.onPointerDown}>
           {isPhone && (
@@ -92,22 +124,6 @@ export function PublicApp() {
             </button>
           )}
           <header className="sb-head">
-            <div className="brand-row">
-              <span className="logo" aria-hidden="true">
-                <Icon name="flame" size={22} />
-              </span>
-              <h1>PyroLens</h1>
-              <button
-                type="button"
-                className="icon-button theme-toggle"
-                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                data-no-drag
-              >
-                <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-              </button>
-            </div>
             <Stats official={official.length} detections={detections} week={list.length} loading={fires.data === undefined} />
             {!reporting && (
               <button type="button" className="button primary big report-button" onClick={startReport} data-no-drag>

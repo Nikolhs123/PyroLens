@@ -79,21 +79,50 @@ button, input, select { font: inherit; color: inherit; }
 .map-wrap { position: absolute; inset: 0; }
 .map { position: absolute; inset: 0; background: var(--page); }
 
+/* ---------- Top bar: logo, tabs, what is going on ---------- */
+.topbar {
+  position: absolute; z-index: 6; top: 14px; left: 14px; right: 14px; height: 58px;
+  display: flex; align-items: center; gap: 18px; padding: 0 10px 0 16px;
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow);
+  animation: drop-in 0.5s var(--ease) both;
+}
+.brand { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--ink); text-decoration: none; border-radius: 8px; }
+.brand-name { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
+.brand .logo { transform-origin: 50% 85%; }
+/* A fire burned in the last hours: the flame flickers, gently. */
+.brand.live .logo { animation: flicker 2.8s ease-in-out infinite; }
+.topbar-center { flex: 1; min-width: 0; height: 100%; display: flex; justify-content: center; }
+.topbar-right { flex: none; display: flex; align-items: center; gap: 10px; }
+.topbar .panel-tabs { height: 100%; padding: 0; gap: 28px; border: 0; }
+.topbar .panel-tab { height: 100%; padding: 0 2px; }
+.topbar .panel-tabs-bar { bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--ember); }
+.topbar-link { font-size: 13.5px; color: var(--link); text-decoration: none; padding: 6px 10px; border-radius: 8px; }
+.topbar-link:hover { background: var(--hover); }
+/* While a job fetches new data, a short glow runs along the bottom edge. */
+.topbar-progress { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; overflow: hidden; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+.topbar-progress::before {
+  content: ''; position: absolute; top: 0; bottom: 0; width: 35%; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--ember), transparent);
+}
+.topbar.busy .topbar-progress { opacity: 1; }
+.topbar.busy .topbar-progress::before { animation: progress 1.3s ease-in-out infinite; }
+.live-status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.live-status .busy { color: var(--ink-2); }
+
 .panel {
-  position: absolute; z-index: 5; top: 14px; left: 14px; width: 400px; max-height: calc(100% - 28px);
+  position: absolute; z-index: 5; top: 82px; left: 14px; width: 400px; max-height: calc(100% - 96px);
   display: flex; flex-direction: column; min-height: 0;
   background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow);
   animation: panel-in 0.55s var(--ease) both;
 }
 .public .panel { width: 380px; }
-.panel-top { flex: none; }
+.panel-top { flex: none; border-bottom: 1px solid var(--line); }
 .panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 0 0 13px 13px; }
 .grip { display: none; }
 
-/* ---------- Header ---------- */
-.sb-head { padding: 16px 20px 10px; display: grid; gap: 4px; }
-.brand-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.brand-row h1 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; flex: 1; }
+/* ---------- Panel summary ---------- */
+.sb-head { padding: 14px 20px 12px; display: grid; gap: 4px; }
+.lede-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .logo { color: #d9480f; display: flex; }
 .icon-button {
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; flex: none;
@@ -107,15 +136,17 @@ button, input, select { font: inherit; color: inherit; }
 .big-number { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .lede-soft { color: var(--muted); font-weight: 500; font-size: 14px; }
 .fresh { font-size: 13px; color: var(--muted); display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
-.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 4px; position: relative; }
-.live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--ok); animation: live 2.4s ease-out infinite; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 2px; position: relative; flex: none; }
+.live-dot.busy { background: var(--ember); }
+.live-dot.late { background: var(--held); }
+.live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: live 2.4s ease-out infinite; }
 .late { color: var(--held); }
 .fresh .busy { color: var(--ink-2); }
 
 /* Operator mode: a pill that opens a card explaining it. */
 .op { position: relative; }
 .op-pill {
-  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; white-space: nowrap; flex: none;
   border: 1px solid var(--line-strong); background: none; color: var(--ink-2); font-size: 13px; font-weight: 500; cursor: pointer;
   transition: background-color 0.2s, color 0.2s, border-color 0.2s;
 }
@@ -377,7 +408,9 @@ button, input, select { font: inherit; color: inherit; }
 .drop-in { animation: drop-in 0.5s var(--ease) both; }
 
 /* ---------- Map overlays ---------- */
-.map-overlay { position: absolute; z-index: 2; top: 14px; left: calc(14px + 400px + 14px); right: 60px; display: flex; pointer-events: none; }
+.map-overlay { position: absolute; z-index: 2; top: 82px; left: calc(14px + 400px + 14px); right: 60px; display: flex; pointer-events: none; }
+/* Zoom buttons below the top bar. */
+.maplibregl-ctrl-top-right { top: 72px !important; }
 .public .map-overlay { left: calc(14px + 380px + 14px); }
 .legend {
   pointer-events: auto; display: grid; gap: 8px; padding: 10px 12px; max-width: 100%;
@@ -455,6 +488,18 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes breathe { 50% { transform: scale(1.18); opacity: 0.7; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes drop-in { from { transform: translateY(-18px); opacity: 0; } }
+@keyframes flicker {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(1.07, 0.96) rotate(-2.5deg); }
+  50% { transform: scale(0.97, 1.06) rotate(1.5deg); }
+  75% { transform: scale(1.04, 0.98) rotate(-1deg); }
+}
+@keyframes progress { to { transform: translateX(300%); } }
+
+/* Mid-size screens: the status keeps its dot (details on hover), the tabs keep their room. */
+@media (max-width: 1180px) {
+  .topbar .live-status > span:not(.live-dot) { display: none; }
+}
 
 /* ---------- Phones: full-screen map, panel as a bottom sheet ---------- */
 @media (max-width: 760px) {
@@ -468,6 +513,12 @@ button, input, select { font: inherit; color: inherit; }
   .panel.dragging { transition: none; }
   .panel-top { touch-action: none; cursor: grab; }
   .panel-body { border-radius: 0; padding-bottom: calc(var(--sheet-hidden, 0px) + env(safe-area-inset-bottom)); }
+  .topbar { top: 8px; left: 8px; right: 8px; height: 52px; gap: 8px; padding: 0 6px 0 12px; }
+  .brand-name { display: none; }
+  .topbar .panel-tabs { gap: 18px; }
+  .topbar .panel-tab { font-size: 14px; }
+  .maplibregl-ctrl-top-right { top: 58px !important; }
+  .panel-top { border-bottom: 0; }
   .grip { display: block; width: 100%; height: 20px; padding: 8px 0 0; background: none; border: 0; cursor: grab; }
   .grip span { display: block; width: 42px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--line-strong); }
   .sb-head { padding: 4px 16px 8px; }
@@ -477,11 +528,11 @@ button, input, select { font: inherit; color: inherit; }
   .detail { padding: 12px 16px 20px; }
   .public-body, .report-form, .report-done, .empty, .skeleton, .sb-foot { padding-left: 16px; padding-right: 16px; }
   .stats { margin: 4px 0 8px; }
-  .map-overlay, .public .map-overlay { left: 12px; top: 12px; right: 56px; }
+  .map-overlay, .public .map-overlay { left: 12px; top: 70px; right: 56px; }
   /* The attribution rides on top of the sheet. */
   .maplibregl-ctrl-bottom-right { bottom: var(--inset-bottom, 0px); transition: bottom 0.4s cubic-bezier(0.2, 0.85, 0.25, 1), opacity 0.2s; }
   .app[data-sheet="full"] .maplibregl-ctrl-bottom-right, .app[data-sheet="full"] .map-overlay { opacity: 0; pointer-events: none; }
-  .toasts { top: 12px; bottom: auto; left: 12px; right: 12px; width: auto; }
+  .toasts { top: 68px; bottom: auto; left: 12px; right: 12px; width: auto; }
   .public .legend { font-size: 11.5px; padding: 7px 10px; }
 }
 

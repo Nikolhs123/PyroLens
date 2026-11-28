@@ -138,11 +138,15 @@ web app at another address: the server sends `index.html` for `/public`, and the
 A React + TypeScript app (Vite, MapLibre GL, OpenFreeMap vector tiles, Public Sans), built into the API image and
 served at `/`. It is written to be read by a person, not decoded:
 
-- **A full-screen map with a floating panel**: on wide screens the panel floats over the left of the map; on phones it
-  is a **bottom sheet** you drag between three heights (or tap its handle). The map's camera padding follows the panel,
-  so Greece and the selected fire are always centred in the part you can actually see.
+- **A full-screen map, a top bar and a floating panel**: the bar across the top holds the logo, the tabs, how fresh the
+  data is, operator mode and the theme switch. Below it, the panel floats over the left of the map on wide screens; on
+  phones it is a **bottom sheet** you drag between three heights (or tap its handle). The map's camera padding follows
+  the bar and the panel, so Greece and the selected fire are always centred in the part you can actually see.
+- **A bar that shows what is happening**: the flame flickers when a fire burned in the last hours, a thin glow runs
+  along the bar while the satellites or the weather are being checked, and the tab underline slides.
 - **Tabs**: *Fires* (needs attention, then by status, then *Earlier this week* folded away), *Reports* (from the
-  public, new ones first) and *Units* (the whole fleet: on a fire, on hold, ready).
+  public, new ones first) and *Units* (the whole fleet: on a fire, on hold, ready). The public page has *Fires* and
+  *Report a fire*.
 - **The week, not just today**: fires seen in the last 48 hours (or being handled) are the board; the rest of the
   week stays on the map as faint embers, so a quiet day still shows where fires were.
 - **Motion that costs little**: a GPU heatmap glows under the fires and fades out as you zoom in; fires burning in the

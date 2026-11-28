@@ -1,10 +1,7 @@
+import type { ReactNode } from 'react';
 import type { Status } from '../api';
-import { type Freshness, describeFreshness } from '../freshness';
 import { useCountUp } from '../motion';
-import type { Theme } from '../theme';
-import { useNow } from '../usePolling';
-import { Icon } from './Icon';
-import { OperatorControl } from './OperatorControl';
+import { LiveStatus } from './TopBar';
 
 interface Props {
   status: Status | undefined;
@@ -12,66 +9,32 @@ interface Props {
   /** On the board now, and seen earlier in the week. */
   fires: number;
   earlier: number;
-  theme: Theme;
-  onToggleTheme: () => void;
-  operatorKey: string | null;
-  onUnlock: (key: string) => void;
-  onLock: () => void;
-  onOperatorOpen?: () => void;
+  /** On phones the top bar has no room for these, so they live here. */
+  showStatus: boolean;
+  extra?: ReactNode;
 }
 
-/** Brand, the situation in one line, and how fresh the data is, in words. */
-export function SidebarHeader({ status, offline, fires, earlier, theme, onToggleTheme, operatorKey, onUnlock, onLock, onOperatorOpen }: Props) {
-  const now = useNow(15_000);
+/** The top of the panel: the situation in one line (numbers glide to new values), and on phones how fresh it is. */
+export function PanelSummary({ status, offline, fires, earlier, showStatus, extra }: Props) {
   const shownFires = useCountUp(fires);
   const shownEarlier = useCountUp(earlier);
 
   return (
     <header className="sb-head">
-      <div className="brand-row">
-        <span className="logo" aria-hidden="true">
-          <Icon name="flame" size={22} />
-        </span>
-        <h1>PyroLens</h1>
-        <OperatorControl operatorKey={operatorKey} onUnlock={onUnlock} onLock={onLock} onOpen={onOperatorOpen} />
-        <button
-          type="button"
-          className="icon-button theme-toggle"
-          onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          data-no-drag
-        >
-          <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-        </button>
-      </div>
-
-      <p className="lede">
-        {offline ? (
-          'The server is not answering. Retrying every minute.'
-        ) : (
-          <>
-            <span className="big-number">{shownFires}</span> {fires === 1 ? 'fire' : 'fires'} on the board
-            {earlier > 0 && <span className="lede-soft"> · {shownEarlier} earlier this week</span>}
-          </>
-        )}
-      </p>
-      {status && (
-        <p className="fresh" aria-live="polite">
-          <span className="live-dot" aria-hidden="true" />
-          <FreshnessText f={describeFreshness('satellites', status.ingestion, status.lastDetectionIngestedAt, now)} />
-          <span aria-hidden="true"> · </span>
-          <FreshnessText f={describeFreshness('weather', status.forecast, status.lastForecastIssuedAt, now)} />
+      <div className="lede-row">
+        <p className="lede">
+          {offline ? (
+            'The server is not answering. Retrying every minute.'
+          ) : (
+            <>
+              <span className="big-number">{shownFires}</span> {fires === 1 ? 'fire' : 'fires'} on the board
+              {earlier > 0 && <span className="lede-soft"> · {shownEarlier} earlier this week</span>}
+            </>
+          )}
         </p>
-      )}
+        {extra}
+      </div>
+      {showStatus && <LiveStatus status={status} />}
     </header>
-  );
-}
-
-function FreshnessText({ f }: { f: Freshness }) {
-  return (
-    <span className={f.busy ? 'busy' : f.late ? 'late' : undefined} title={f.detail}>
-      {f.text}
-    </span>
   );
 }

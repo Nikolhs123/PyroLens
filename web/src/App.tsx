@@ -8,13 +8,16 @@ import { MapView } from './components/MapView';
 import { type PanelTab, PanelTabs } from './components/PanelTabs';
 import { ReportDetail } from './components/ReportDetail';
 import { ReportsList } from './components/ReportsList';
-import { SidebarHeader } from './components/SidebarHeader';
+import { OperatorControl } from './components/OperatorControl';
+import { PanelSummary } from './components/SidebarHeader';
 import { Toasts, useArrivals, useToasts } from './components/Toasts';
+import { LiveStatus, TopBar, isBusy } from './components/TopBar';
 import { UnitsList } from './components/UnitsList';
 import { dataStamp, needsAttention } from './freshness';
 import { isCurrent } from './incidents';
 import { PHONE_QUERY, useMediaQuery } from './motion';
 import { describePlace, nearestPlace } from './places';
+import { LIVE_HOURS, hoursSince } from './pulses';
 import { REPORT_KIND, reportPlace } from './reports';
 import { type Theme, applyTheme, initialTheme } from './theme';
 import { usePolling } from './usePolling';
@@ -26,6 +29,9 @@ const OPS_REFRESH_MS = 15_000;
 const KEY_STORAGE = 'pyrolens.operatorKey';
 /** Width of the floating panel on wide screens, plus its margins. */
 const PANEL_SPACE = 400 + 2 * 14;
+/** Height of the top bar plus its margins: 58 + 14 + 10 on wide screens, 50 + 10 + 8 on phones. */
+const TOPBAR_SPACE = 82;
+const PHONE_TOPBAR_SPACE = 68;
 
 type Tab = 'fires' | 'reports' | 'units';
 
@@ -56,7 +62,7 @@ export function App() {
   const [operatorKey, setOperatorKey] = useState<string | null>(readKey);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const sheet = useSheet(isPhone);
+  const sheet = useSheet(isPhone, PHONE_TOPBAR_SPACE);
   const { toasts, push, dismiss } = useToasts();
 
   useEffect(() => applyTheme(theme), [theme]);
@@ -250,7 +256,14 @@ export function App() {
     body = <FireList incidents={list} onOpen={openFire} />;
   }
 
-  const insets = isPhone ? { left: 0, bottom: sheet.visible } : { left: PANEL_SPACE, bottom: 0 };
+  const insets = isPhone
+    ? { top: PHONE_TOPBAR_SPACE, left: 0, bottom: sheet.visible }
+    : { top: TOPBAR_SPACE, left: PANEL_SPACE, bottom: 0 };
+  // Something burned in the last hours: the logo's flame flickers.
+  const live = list.some((i) => i.status === 'active' || (isCurrent(i, now) && hoursSince(i.lastDetectedAt, now) <= LIVE_HOURS));
+  const operator = (
+    <OperatorControl operatorKey={operatorKey} onUnlock={unlock} onLock={lock} onOpen={() => isPhone && sheet.setSnap('full')} />
+  );
 
   return (
     <div className="app" data-sheet={isPhone ? sheet.snap : undefined} style={{ '--inset-bottom': `${insets.bottom}px` } as CSSProperties}>
@@ -283,6 +296,23 @@ export function App() {
         </div>
       </main>
 
+      <TopBar
+        home="/"
+        live={live}
+        busy={isBusy(status.data ?? undefined)}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        center={<PanelTabs tabs={tabs} current={tab} onChange={chooseTab} label="What to show" />}
+        right={
+          !isPhone && (
+            <>
+              <LiveStatus status={status.data ?? undefined} />
+              {operator}
+            </>
+          )
+        }
+      />
+
       <aside className={`panel snap-${sheet.snap}`} ref={sheet.sheetRef} style={sheet.style} aria-label="Fires, reports and units">
         <div className="panel-top" ref={sheet.topRef} onPointerDown={sheet.onPointerDown}>
           {isPhone && (
@@ -290,19 +320,14 @@ export function App() {
               <span />
             </button>
           )}
-          <SidebarHeader
+          <PanelSummary
             status={status.data ?? undefined}
             offline={incidents.error != null && list.length === 0}
             fires={currentCount}
             earlier={list.length - currentCount}
-            theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            operatorKey={operatorKey}
-            onUnlock={unlock}
-            onLock={lock}
-            onOperatorOpen={() => isPhone && sheet.setSnap('full')}
+            showStatus={isPhone}
+            extra={isPhone ? operator : undefined}
           />
-          <PanelTabs tabs={tabs} current={tab} onChange={chooseTab} label="What to show" />
         </div>
 
         <div className="panel-body">

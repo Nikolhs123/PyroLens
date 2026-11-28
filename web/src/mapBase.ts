@@ -24,12 +24,13 @@ export const GREECE: LngLatBoundsLike = [
 ];
 export const PADDING = 24;
 
-/** Parts of the map covered by the panel (desktop, left) or the bottom sheet (phone). */
+/** Parts of the map covered by the top bar, the panel (desktop, left) or the bottom sheet (phone). */
 export interface Insets {
+  top: number;
   left: number;
   bottom: number;
 }
-const padding = (i: Insets) => ({ top: 0, right: 0, left: i.left, bottom: i.bottom });
+const padding = (i: Insets) => ({ top: i.top, right: 0, left: i.left, bottom: i.bottom });
 export const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 /**
@@ -52,7 +53,7 @@ export function useBaseMap(
   addLayers: (map: MapLibreMap, theme: Theme) => void,
   onFirstLoad?: (map: MapLibreMap) => void,
   attribution = 'Fires: NASA FIRMS · Weather: Open-Meteo',
-  insets: Insets = { left: 0, bottom: 0 },
+  insets: Insets = { top: 0, left: 0, bottom: 0 },
 ) {
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
@@ -123,10 +124,10 @@ export function useBaseMap(
   useEffect(() => {
     const map = mapRef.current;
     const previous = appliedInsets.current;
-    if (!map || (previous.left === insets.left && previous.bottom === insets.bottom)) return;
+    if (!map || (previous.top === insets.top && previous.left === insets.left && previous.bottom === insets.bottom)) return;
     appliedInsets.current = insets;
     map.easeTo({ padding: padding(insets), duration: 320 });
-  }, [insets.left, insets.bottom]);
+  }, [insets.top, insets.left, insets.bottom]);
 
   // Switch basemap with the theme; the 'style.load' handler above restores our layers.
   const appliedTheme = useRef(theme);
