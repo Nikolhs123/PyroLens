@@ -54,18 +54,40 @@ const writeKey = (key: string | null) => {
 
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** What the address says to open: /?fire=38, /?report=5 or /?tab=units, so a fire can be shared as a link. */
+function fromAddress(): { fire: number | null; report: number | null; tab: Tab } {
+  const params = new URLSearchParams(window.location.search);
+  const id = (name: string) => {
+    const n = Number(params.get(name));
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  const tab = params.get('tab');
+  return { fire: id('fire'), report: id('report'), tab: tab === 'reports' || tab === 'units' ? tab : 'fires' };
+}
+
 export function App() {
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [reportId, setReportId] = useState<number | null>(null);
-  const [tab, setTab] = useState<Tab>('fires');
+  const [opened] = useState(fromAddress);
+  const [selectedId, setSelectedId] = useState<number | null>(opened.fire);
+  const [reportId, setReportId] = useState<number | null>(opened.fire ? null : opened.report);
+  const [tab, setTab] = useState<Tab>(opened.report && !opened.fire ? 'reports' : opened.tab);
   const [showPixels, setShowPixels] = useState(false);
   const [operatorKey, setOperatorKey] = useState<string | null>(readKey);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const sheet = useSheet(isPhone, PHONE_TOPBAR_SPACE);
+  const sheet = useSheet(isPhone, PHONE_TOPBAR_SPACE, opened.fire || opened.report ? 'half' : 'peek');
   const { toasts, push, dismiss } = useToasts();
 
   useEffect(() => applyTheme(theme), [theme]);
+
+  // Keep the address in step with what is open (without adding history entries), so it can be copied and shared.
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (selectedId != null) params.set('fire', String(selectedId));
+    else if (reportId != null) params.set('report', String(reportId));
+    else if (tab !== 'fires') params.set('tab', tab);
+    const query = params.toString();
+    window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
+  }, [selectedId, reportId, tab]);
 
   // The week, so a quiet day still shows where fires were; the list splits current from earlier.
   const incidents = usePolling((s) => api.incidents(s, 168), REFRESH_MS, 'incidents');

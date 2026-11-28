@@ -15,8 +15,8 @@ const FLICK_SPEED = 0.45;
  *
  * `peek` is measured from `topRef` (the always-visible part: header and tabs), so it adapts to the content.
  */
-export function useSheet(enabled: boolean, reserveTop = 0) {
-  const [snap, setSnap] = useState<Snap>('peek');
+export function useSheet(enabled: boolean, reserveTop = 0, initial: Snap = 'peek') {
+  const [snap, setSnap] = useState<Snap>(initial);
   const [viewport, setViewport] = useState(() => window.innerHeight);
   const [peek, setPeek] = useState(160);
   const sheetRef = useRef<HTMLElement>(null);

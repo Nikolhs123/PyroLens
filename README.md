@@ -27,10 +27,15 @@ and (on the roadmap) helps a dispatcher coordinate resources, airspace and publi
 ---
 
 <p align="center">
-  <img src="docs/screenshot-light.jpg" alt="PyroLens in light mode: a sidebar listing 52 fires in Greece, each named after the nearest town, next to a map of Greece with a dot per fire" width="800">
+  <img src="docs/screenshot-desktop-dark.jpg" alt="The dispatcher view in dark mode: a top bar with the PyroLens logo, the Fires, Reports and Units tabs and how fresh the data is; a floating panel listing a confirmed fire near Elassona that needs attention (no units sent), a fire being fought near Feres and a new detection near Rethymno; and a map of Greece where the week's earlier fires glow as embers and the live fires have rings" width="860">
 </p>
 <p align="center">
-  <img src="docs/screenshot-dark.jpg" alt="PyroLens in dark mode: the fire 22 km northeast of Megara with its forecast tab, and its burning area with +1 h and +3 h spread outlines on a dark map" width="800">
+  <img src="docs/screenshot-public-light.jpg" alt="The public page in light mode: the top bar with Fires and Report a fire tabs, three numbers (2 fires being handled, 1 satellite hot spot in 48 hours, 111 this week), a Report a fire button, the list of fires dispatchers are handling, and the bright map of Greece with the week's fires" width="860">
+</p>
+<p align="center">
+  <img src="docs/screenshot-phone-dark.jpg" alt="On a phone, dark mode: the top bar with the tabs over a full-screen map, and the bottom sheet pulled halfway up with the fire list" width="270">
+  &nbsp;&nbsp;
+  <img src="docs/screenshot-phone-public.jpg" alt="On a phone, the public page in light mode: the map of Greece with the week's fires and, at the bottom, the sheet with three numbers and the Report a fire button" width="270">
 </p>
 
 ## The problem
@@ -173,6 +178,8 @@ served at `/`. It is written to be read by a person, not decoded:
 - **Map**: dots coloured by danger and sized by pixels; the selected fire's burning area, +1 h area and +3 h outline,
   its units with lines from their bases; airspace circles (teal low, violet high); optional raw pixels of the last 24 h.
   Refreshes every minute (units and airspace every 15 s). Keyboard: `Esc` back to the list, `P` pixel layer.
+- **Shareable links**: the address follows what is open, so `/?fire=38`, `/?report=5` or `/?tab=units` can be copied
+  and sent; opening one shows that fire, report or tab (on a phone, with the sheet already half open).
 
 ## Architecture
 
