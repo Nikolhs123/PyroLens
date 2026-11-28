@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { sortIncidents } from './incidents';
+import { isCurrent, sortIncidents } from './incidents';
 import { incident } from './testing';
+
+describe('isCurrent', () => {
+  const now = Date.parse('2026-11-28T12:00:00Z');
+
+  it('keeps fires seen in the last 48 hours on the board', () => {
+    expect(isCurrent({ status: 'detected', lastDetectedAt: '2026-11-26T13:00:00Z' }, now)).toBe(true);
+    expect(isCurrent({ status: 'detected', lastDetectedAt: '2026-11-26T11:00:00Z' }, now)).toBe(false);
+  });
+
+  it('keeps fires a dispatcher is handling, however old', () => {
+    expect(isCurrent({ status: 'contained', lastDetectedAt: '2026-11-22T11:00:00Z' }, now)).toBe(true);
+  });
+});
 
 const sample = [
   incident(1, 'lowModerate', 9, '2026-11-23T10:00:00Z', 4),

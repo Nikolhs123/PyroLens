@@ -1,11 +1,13 @@
 import type { Feature, Point } from 'geojson';
-import maplibregl, { type Map as MapLibreMap } from 'maplibre-gl';
+import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
 import type { AirspaceReservation, Detection, Forecast, Incident, Report, Resource } from '../api';
 import { ATTENTION_COLORS, attentionLevel, describeAttention, sortAttention } from '../attention';
 import { bboxOf, padBBox } from '../geo';
-import { EMPTY, GREECE, PADDING, PAINT, source, useBaseMap } from '../mapBase';
+import { isCurrent } from '../incidents';
+import { EMPTY, GREECE, type Insets, PADDING, PAINT, source, useBaseMap } from '../mapBase';
 import { describePlace, nearestPlace } from '../places';
+import { LIVE_HOURS, type Pulse, hoursSince, syncPulses } from '../pulses';
 import { ratingStyle } from '../ratings';
 import { REPORT_COLOR, describeReport } from '../reports';
 import type { Theme } from '../theme';
@@ -14,9 +16,14 @@ import { AIRSPACE_COLORS } from './AirspaceTab';
 export const BURNING_COLOR = '#ff5a1f';
 export const SELECTED_COLOR = '#e3a008';
 const PIXEL_COLOR = '#ff8a3d';
+/** Fires from earlier in the week: a dim ember colour that sits back behind the current ones. */
+const EMBER_COLOR = '#a0674a';
 
-/** Marker size grows with the number of satellite pixels, gently. */
-const radiusFor = (incident: Incident) => 4 + 2 * Math.sqrt(incident.detectionCount);
+/** Opacity of the +1 h and +3 h areas; they fade in to it when a fire is opened. */
+const FORECAST_FILL = ['case', ['==', ['get', 'horizon'], 1], 0.3, 0.12] as const;
+
+/** Marker size grows with the number of satellite pixels, gently; older fires are smaller. */
+const radiusFor = (incident: Incident, current: boolean) => (current ? 4 + 2 * Math.sqrt(incident.detectionCount) : 3 + Math.sqrt(incident.detectionCount));
 
 interface Props {
   incidents: Incident[];
@@ -28,21 +35,66 @@ interface Props {
   reports: Report[];
   selectedReport: Report | null;
   theme: Theme;
+  insets: Insets;
   onSelect: (id: number) => void;
   onSelectReport: (id: number) => void;
 }
 
 export function MapView({
-  incidents, detections, selected, forecast, resources, airspace, reports, selectedReport, theme, onSelect, onSelectReport,
+  incidents, detections, selected, forecast, resources, airspace, reports, selectedReport, theme, insets, onSelect, onSelectReport,
 }: Props) {
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onSelectReportRef = useRef(onSelectReport);
   onSelectReportRef.current = onSelectReport;
   const hadSelection = useRef(false);
-  const { container, mapRef, styleVersion, ready } = useBaseMap(theme, addLayers, (map) =>
-    wireInteractions(map, (id) => onSelectRef.current(id), (id) => onSelectReportRef.current(id)),
+  const pulses = useRef(new Map<string, Marker>());
+  const { container, mapRef, styleVersion, ready } = useBaseMap(
+    theme,
+    addLayers,
+    (map) => wireInteractions(map, (id) => onSelectRef.current(id), (id) => onSelectReportRef.current(id)),
+    undefined,
+    insets,
   );
+
+  // Fires: current ones by danger colour, earlier ones as dim embers; all feed the glow underneath.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const now = Date.now();
+
+    const points: Feature<Point>[] = incidents.map((i) => {
+      const style = ratingStyle(i);
+      const current = isCurrent(i, now);
+      const reason = sortAttention(i.attention ?? [])[0];
+      const place = capitalise(describePlace(nearestPlace(i.latitude, i.longitude)));
+      return {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [i.longitude, i.latitude] },
+        properties: {
+          id: i.id,
+          color: current ? style.color : EMBER_COLOR,
+          radius: radiusFor(i, current),
+          current,
+          // The glow: strong for current fires (more pixels, more heat), a faint warmth for older ones.
+          weight: current ? Math.min(1, 0.45 + i.detectionCount / 16) : 0.18,
+          selected: i.id === selected?.id,
+          attention: attentionLevel(i) ?? 'none',
+          label: current
+            ? `${place} · ${style.short} danger` + (reason ? ` · ${describeAttention(reason)}` : '')
+            : `${place} · earlier this week`,
+        },
+      };
+    });
+    source(map, 'incidents').setData({ type: 'FeatureCollection', features: points });
+
+    source(map, 'footprints').setData({
+      type: 'FeatureCollection',
+      features: incidents
+        .filter((i) => i.footprint && i.footprint.type !== 'Point' && isCurrent(i, now))
+        .map((i) => ({ type: 'Feature', geometry: i.footprint!, properties: { id: i.id } })),
+    });
+  }, [styleVersion, incidents, selected?.id]);
 
   // Reports from the public (last 24 h, not dismissed).
   useEffect(() => {
@@ -59,50 +111,39 @@ export function MapView({
     });
   }, [styleVersion, reports, selectedReport?.id]);
 
-  // Incidents and their burning footprints.
+  // Breathing rings: fires seen in the last hours or needing attention now, and reports nobody has looked at yet.
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
+    const now = Date.now();
+    const live: Pulse[] = incidents
+      .filter((i) => isCurrent(i, now) && (hoursSince(i.lastDetectedAt, now) <= LIVE_HOURS || attentionLevel(i) === 'urgent' || i.status === 'active'))
+      .map((i) => ({
+        id: `f${i.id}`,
+        longitude: i.longitude,
+        latitude: i.latitude,
+        color: attentionLevel(i) === 'urgent' ? ATTENTION_COLORS.urgent : ratingStyle(i).color,
+        size: radiusFor(i, true) * 2,
+      }));
+    const fresh: Pulse[] = reports
+      .filter((r) => r.status === 'new')
+      .map((r) => ({ id: `r${r.id}`, longitude: r.longitude, latitude: r.latitude, color: REPORT_COLOR, size: 12 }));
+    syncPulses(map, pulses.current, [...live, ...fresh]);
+  }, [ready, incidents, reports]);
 
-    const points: Feature<Point>[] = incidents.map((i) => {
-      const style = ratingStyle(i);
-      const reason = sortAttention(i.attention ?? [])[0];
-      return {
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [i.longitude, i.latitude] },
-        properties: {
-          id: i.id,
-          color: style.color,
-          radius: radiusFor(i),
-          selected: i.id === selected?.id,
-          attention: attentionLevel(i) ?? 'none',
-          label:
-            `${capitalise(describePlace(nearestPlace(i.latitude, i.longitude)))} · ${style.short} danger` +
-            (reason ? ` · ${describeAttention(reason)}` : ''),
-        },
-      };
-    });
-    source(map, 'incidents').setData({ type: 'FeatureCollection', features: points });
-
-    source(map, 'footprints').setData({
-      type: 'FeatureCollection',
-      features: incidents
-        .filter((i) => i.footprint && i.footprint.type !== 'Point')
-        .map((i) => ({ type: 'Feature', geometry: i.footprint!, properties: { id: i.id } })),
-    });
-  }, [styleVersion, incidents, selected?.id]);
-
-  // Spread areas of the selected incident.
+  // Spread areas of the selected incident, fading in when it is opened.
+  const shownForecast = useRef<string | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
 
     const color = selected ? ratingStyle(selected).color : BURNING_COLOR;
+    const current = forecast && selected && forecast.incidentId === selected.id ? forecast : null;
     source(map, 'forecast').setData(
-      forecast && selected && forecast.incidentId === selected.id
+      current
         ? {
             type: 'FeatureCollection',
-            features: forecast.horizons.map((h) => ({
+            features: current.horizons.map((h) => ({
               type: 'Feature',
               geometry: h.spreadArea,
               properties: { horizon: h.horizonHours, color },
@@ -110,6 +151,20 @@ export function MapView({
           }
         : EMPTY,
     );
+
+    const key = current ? `${current.incidentId}` : null;
+    if (key && key !== shownForecast.current && map.getLayer('forecast-fill')) {
+      map.setPaintProperty('forecast-fill', 'fill-opacity', 0);
+      map.setPaintProperty('forecast-1h-line', 'line-opacity', 0);
+      map.setPaintProperty('forecast-3h-line', 'line-opacity', 0);
+      requestAnimationFrame(() => {
+        if (!map.getLayer('forecast-fill')) return;
+        map.setPaintProperty('forecast-fill', 'fill-opacity', FORECAST_FILL);
+        map.setPaintProperty('forecast-1h-line', 'line-opacity', 1);
+        map.setPaintProperty('forecast-3h-line', 'line-opacity', 1);
+      });
+    }
+    shownForecast.current = key;
   }, [styleVersion, forecast, selected]);
 
   // Raw satellite pixels.
@@ -165,7 +220,7 @@ export function MapView({
     });
   }, [styleVersion, resources, selected]);
 
-  // Zoom to the selection (and its +3 h area once loaded); back to Greece when cleared.
+  // Fly to the selection (and its +3 h area once loaded); back to Greece when cleared.
   const forecastKey = forecast && selected && forecast.incidentId === selected.id ? forecast.issuedAt : null;
   useEffect(() => {
     const map = mapRef.current;
@@ -173,12 +228,12 @@ export function MapView({
 
     if (selectedReport) {
       hadSelection.current = true;
-      map.easeTo({ center: [selectedReport.longitude, selectedReport.latitude], zoom: Math.max(map.getZoom(), 11), duration: 600 });
+      map.flyTo({ center: [selectedReport.longitude, selectedReport.latitude], zoom: Math.max(map.getZoom(), 11), duration: 900, essential: false });
       return;
     }
 
     if (!selected) {
-      if (hadSelection.current) map.fitBounds(GREECE, { padding: PADDING, duration: 600 });
+      if (hadSelection.current) map.fitBounds(GREECE, { padding: PADDING, duration: 800 });
       hadSelection.current = false;
       return;
     }
@@ -192,7 +247,7 @@ export function MapView({
         [west, south],
         [east, north],
       ],
-      { padding: 80, maxZoom: 14, duration: 600 },
+      { padding: 60, maxZoom: 14, duration: 900 },
     );
     // Re-fit when the selection or its forecast changes, not on every poll of the same data.
   }, [ready, selected?.id, forecastKey, selectedReport?.id]);
@@ -203,9 +258,9 @@ export function MapView({
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
- * Layers from bottom to top: forecast fills, burning footprints, forecast outlines, pixels, incident markers.
- * The outlines sit above the footprints: a spread area is the footprint plus the ellipse, so its edge often
- * runs along the burning area and would otherwise be hidden by it.
+ * Layers from bottom to top: airspace, the ember glow, forecast fills, burning footprints, forecast outlines, units,
+ * pixels, reports, then fire markers. The outlines sit above the footprints: a spread area is the footprint plus the
+ * ellipse, so its edge often runs along the burning area and would otherwise be hidden by it.
  */
 function addLayers(map: MapLibreMap, theme: Theme) {
   const paint = PAINT[theme];
@@ -227,11 +282,36 @@ function addLayers(map: MapLibreMap, theme: Theme) {
     paint: { 'line-color': ['get', 'color'], 'line-width': 1.5, 'line-dasharray': [1, 2], 'line-opacity': 0.9 },
   });
 
+  // The glow: a heatmap of the fires, drawn by the GPU. Bright where fires are fresh and large, a faint warmth where
+  // they burned earlier in the week; it fades out as you zoom in and the markers take over.
+  map.addLayer({
+    id: 'embers',
+    type: 'heatmap',
+    source: 'incidents',
+    maxzoom: 11,
+    paint: {
+      'heatmap-weight': ['get', 'weight'],
+      'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 10, 1.8],
+      'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 5, 16, 8, 30, 10, 46],
+      'heatmap-color': [
+        'interpolate',
+        ['linear'],
+        ['heatmap-density'],
+        0, 'rgba(255, 120, 20, 0)',
+        0.15, 'rgba(255, 120, 20, 0.18)',
+        0.4, 'rgba(255, 96, 24, 0.42)',
+        0.7, 'rgba(255, 150, 50, 0.62)',
+        1, 'rgba(255, 226, 160, 0.8)',
+      ],
+      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 7, theme === 'dark' ? 0.95 : 0.8, 11, 0],
+    },
+  });
+
   map.addLayer({
     id: 'forecast-fill',
     type: 'fill',
     source: 'forecast',
-    paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['case', ['==', ['get', 'horizon'], 1], 0.3, 0.12] },
+    paint: { 'fill-color': ['get', 'color'], 'fill-opacity': FORECAST_FILL as never },
   });
   map.addLayer({
     id: 'footprints-fill',
@@ -260,6 +340,11 @@ function addLayers(map: MapLibreMap, theme: Theme) {
     filter: ['==', ['get', 'horizon'], 1],
     paint: { 'line-color': ['get', 'color'], 'line-width': 2 },
   });
+  // How long the spread areas take to fade in when a fire is opened (see the forecast effect). The +3 h outline
+  // follows the +1 h one a moment later, so the eye reads them in order.
+  map.setPaintProperty('forecast-fill', 'fill-opacity-transition', { duration: 700, delay: 0 });
+  map.setPaintProperty('forecast-1h-line', 'line-opacity-transition', { duration: 700, delay: 0 });
+  map.setPaintProperty('forecast-3h-line', 'line-opacity-transition', { duration: 900, delay: 250 });
   map.addLayer({
     id: 'units-line',
     type: 'line',
@@ -353,9 +438,9 @@ function addLayers(map: MapLibreMap, theme: Theme) {
     paint: {
       'circle-radius': ['get', 'radius'],
       'circle-color': ['get', 'color'],
-      'circle-opacity': 0.92,
+      'circle-opacity': ['case', ['get', 'current'], 0.95, 0.6],
       'circle-stroke-color': paint.outline,
-      'circle-stroke-width': 1.5,
+      'circle-stroke-width': ['case', ['get', 'current'], 1.5, 0.75],
     },
   });
 }

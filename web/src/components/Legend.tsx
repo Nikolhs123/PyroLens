@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useState } from 'react';
 import type { Incident } from '../api';
 import { ATTENTION_COLORS } from '../attention';
 import { RATINGS, ratingStyle } from '../ratings';
@@ -11,20 +11,44 @@ interface Props {
   showAirspace: boolean;
   showAttention: boolean;
   showReports: boolean;
+  showEmbers: boolean;
   showPixels: boolean;
   onTogglePixels: (on: boolean) => void;
+  /** Phones: start folded into a small "Map key" button. */
+  collapsible: boolean;
 }
 
 /** Map key, and the one map setting: show raw satellite pixels. */
-export function Legend({ selected, showAirspace, showAttention, showReports, showPixels, onTogglePixels }: Props) {
+export function Legend({ selected, showAirspace, showAttention, showReports, showEmbers, showPixels, onTogglePixels, collapsible }: Props) {
+  const [open, setOpen] = useState(!collapsible);
   const colors = {
     '--forecast-color': selected ? ratingStyle(selected).color : BURNING_COLOR,
     '--burning-color': BURNING_COLOR,
   } as CSSProperties;
 
+  if (collapsible && !open) {
+    return (
+      <button type="button" className="legend-chip" onClick={() => setOpen(true)} aria-expanded={false}>
+        <span className="legend-chip-dots" aria-hidden="true">
+          {Object.values(RATINGS).slice(0, 4).map((r) => (
+            <i key={r.code} style={{ background: r.color }} />
+          ))}
+        </span>
+        Map key
+      </button>
+    );
+  }
+
   return (
-    <div className="legend" style={colors} aria-label="Map key">
-      <p className="legend-title">Fire danger</p>
+    <div className="legend pop" style={colors} aria-label="Map key">
+      <div className="legend-head">
+        <p className="legend-title">Fire danger</p>
+        {collapsible && (
+          <button type="button" className="legend-close" onClick={() => setOpen(false)} aria-label="Fold the map key">
+            ×
+          </button>
+        )}
+      </div>
       <ul className="legend-row">
         {Object.values(RATINGS).map((r) => (
           <li key={r.code}>
@@ -33,21 +57,23 @@ export function Legend({ selected, showAirspace, showAttention, showReports, sho
           </li>
         ))}
       </ul>
-      {showReports && (
+      {(showEmbers || showReports || showAttention) && (
         <ul className="legend-row">
-          <li>
-            <i className="legend-dot" style={{ background: REPORT_COLOR }} /> Report from the public
-          </li>
-        </ul>
-      )}
-      {showAttention && (
-        <ul className="legend-row">
-          <li>
-            <i className="legend-ring" style={{ borderColor: ATTENTION_COLORS.urgent }} /> Needs attention now
-          </li>
-          <li>
-            <i className="legend-ring" style={{ borderColor: ATTENTION_COLORS.watch }} /> Worth a look
-          </li>
+          {showAttention && (
+            <li>
+              <i className="legend-ring" style={{ borderColor: ATTENTION_COLORS.urgent }} /> Needs attention
+            </li>
+          )}
+          {showReports && (
+            <li>
+              <i className="legend-dot" style={{ background: REPORT_COLOR }} /> Report from the public
+            </li>
+          )}
+          {showEmbers && (
+            <li>
+              <i className="legend-ember" /> Earlier this week
+            </li>
+          )}
         </ul>
       )}
       {selected && (

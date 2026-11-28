@@ -32,7 +32,7 @@ export function ReportDetail({ report: r, operatorKey, onOpenFire, onChanged, on
   return (
     <article className="detail report-detail" aria-labelledby="report-title">
       <button type="button" className="back" onClick={onBack}>
-        <Icon name="back" size={16} /> All fires
+        <Icon name="back" size={16} /> All reports
       </button>
 
       <header className="detail-head">

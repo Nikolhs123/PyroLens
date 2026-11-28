@@ -140,18 +140,33 @@ public static class Endpoints
     /// <c>?status=closed</c> lists recently closed incidents instead.
     /// </summary>
     private static async Task<Results<Ok<List<IncidentDto>>, ValidationProblem>> ListIncidents(
-        PyroLensDbContext db, AttentionService attention, TimeProvider clock, CancellationToken ct, int hours = ActiveHours, IncidentStatus? status = null)
+        PyroLensDbContext db, AttentionService attention, TimeProvider clock, CancellationToken ct, int hours = ActiveHours, string? status = null)
     {
         if (hours is < 1 or > MaxHours)
         {
             return HoursProblem();
         }
 
+        // Bound as text: the API writes statuses in lowercase ("closed"), and a filter should accept what it reads.
+        IncidentStatus? wanted = null;
+        if (status is not null)
+        {
+            if (!Enum.TryParse<IncidentStatus>(status, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["status"] = ["Use detected, confirmed, active, contained or closed."],
+                });
+            }
+
+            wanted = parsed;
+        }
+
         var since = clock.GetUtcNow().AddHours(-hours);
-        var query = status == IncidentStatus.Closed
+        var query = wanted == IncidentStatus.Closed
             ? db.Incidents.AsNoTracking().Where(i => i.Status == IncidentStatus.Closed && i.UpdatedAt >= since)
             : OnBoard(db.Incidents.AsNoTracking(), since);
-        if (status is { } s and not IncidentStatus.Closed)
+        if (wanted is { } s and not IncidentStatus.Closed)
         {
             query = query.Where(i => i.Status == s);
         }

@@ -55,9 +55,13 @@ public static class ReportEndpoints
         return api;
     }
 
+    /// <summary>
+    /// Fires of the last 7 days that are not closed. The page shows those seen in the last 48 hours as current and the
+    /// rest as faint "earlier this week" embers, so the map still tells a story on a quiet day.
+    /// </summary>
     private static async Task<IResult> PublicFires(HttpContext http, PyroLensDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var since = clock.GetUtcNow().AddHours(-48);
+        var since = clock.GetUtcNow().AddDays(-7);
         var fires = await Endpoints.OnBoard(db.Incidents.AsNoTracking(), since)
             .OrderByDescending(i => i.LastDetectedAt)
             .Select(i => new { i.Id, i.Status, i.Centroid, i.LastDetectedAt })

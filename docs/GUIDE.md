@@ -592,6 +592,24 @@ to draw roads, water and labels from vector tiles. PyroLens adds its own **sourc
 that data: circles for fires, fills and lines for areas). When the theme changes, the whole style is replaced, so
 PyroLens adds its layers again on the `style.load` event.
 
+**Layout and motion, kept light.** A few techniques worth knowing, because they are how apps stay smooth on phones:
+
+- **Camera padding instead of resizing the map.** The map always fills the screen; the panel floats over it. Telling
+  MapLibre which part is covered (`map.easeTo({ padding: { left: 428 } })` on desktop, `{ bottom: sheetHeight }` on a
+  phone; see `useBaseMap` in [`mapBase.ts`](../web/src/mapBase.ts)) makes it centre and fit everything in the part you
+  can see, and glide when the panel changes.
+- **Dragging without React.** [`useSheet.ts`](../web/src/useSheet.ts) moves the phone sheet by writing
+  `style.transform` directly on every pointer move, so React does not re-render 60 times a second. Only when you let go
+  does it pick a snap point (by position, or by speed for a flick) and set state once; a CSS transition finishes the move.
+- **Compositor-only animation.** Every CSS animation in [`styles.css`](../web/src/styles.css) changes only `transform`
+  or `opacity`, which the browser can animate on the GPU without recalculating layout. The breathing rings around live
+  fires ([`pulses.ts`](../web/src/pulses.ts)) are small HTML elements over the map, not map layers, so the WebGL canvas
+  is not redrawn for them. `@media (prefers-reduced-motion: reduce)` turns it all off.
+- **A heatmap for the glow.** The ember glow is a MapLibre `heatmap` layer over the same points as the fire dots,
+  weighted by how fresh and large each fire is. The GPU draws it, and it fades out by zoom 11 where the dots take over.
+- **Code splitting.** [`main.tsx`](../web/src/main.tsx) loads the dispatcher app or the public page with
+  `React.lazy(() => import(...))`, so Vite builds them as separate files and each visitor downloads only one.
+
 Run it with hot reload (needs Node.js locally, the API running on 8080):
 
 ```bash

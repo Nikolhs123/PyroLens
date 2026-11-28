@@ -138,6 +138,18 @@ web app at another address: the server sends `index.html` for `/public`, and the
 A React + TypeScript app (Vite, MapLibre GL, OpenFreeMap vector tiles, Public Sans), built into the API image and
 served at `/`. It is written to be read by a person, not decoded:
 
+- **A full-screen map with a floating panel**: on wide screens the panel floats over the left of the map; on phones it
+  is a **bottom sheet** you drag between three heights (or tap its handle). The map's camera padding follows the panel,
+  so Greece and the selected fire are always centred in the part you can actually see.
+- **Tabs**: *Fires* (needs attention, then by status, then *Earlier this week* folded away), *Reports* (from the
+  public, new ones first) and *Units* (the whole fleet: on a fire, on hold, ready).
+- **The week, not just today**: fires seen in the last 48 hours (or being handled) are the board; the rest of the
+  week stays on the map as faint embers, so a quiet day still shows where fires were.
+- **Motion that costs little**: a GPU heatmap glows under the fires and fades out as you zoom in; fires burning in the
+  last 12 hours and new reports breathe with CSS rings (HTML markers, so the WebGL map is not redrawn for them); the
+  spread areas fade in when a fire is opened; numbers glide, lists slide in, toasts announce a new fire or report. Only
+  transform and opacity are animated, and everything decorative stops for people who prefer reduced motion. Each page
+  loads only its own code (the public page ~5 KB of its own, plus the shared map).
 - **Light and dark**: follows the system setting until you pick one with the sun/moon button; the map switches
   between OpenFreeMap's "liberty" and "dark" styles and keeps every overlay.
 - **Fires named after places**: each fire is described from the nearest of about 90 Greek towns, e.g.
@@ -151,11 +163,12 @@ served at `/`. It is written to be read by a person, not decoded:
   *Airspace*: reservations and a form for new ones. *Log*: the timeline as sentences (*"Nick sent AIR-01."*). Conflicts
   come back as the server's own sentence, e.g. "High (aircraft) airspace there is already reserved 23:07–01:07 UTC by
   reservation 1".
-- **Operator mode**: view only until the operator key is entered (kept for the browser tab only).
+- **Operator mode**: everyone can look; dispatchers unlock actions with the operator key (the `Operator__Key` server
+  setting). The *View only* pill opens a card that says what the key allows, and says so plainly when the server has
+  no key at all (`GET /api/operator/status`). The key is kept for the browser tab only.
 - **Map**: dots coloured by danger and sized by pixels; the selected fire's burning area, +1 h area and +3 h outline,
   its units with lines from their bases; airspace circles (teal low, violet high); optional raw pixels of the last 24 h.
-  Refreshes every minute (units and airspace every 15 s). Keyboard: `Esc` back to the list, `P` pixel layer. On phones
-  the map sits above the list.
+  Refreshes every minute (units and airspace every 15 s). Keyboard: `Esc` back to the list, `P` pixel layer.
 
 ## Architecture
 
@@ -256,7 +269,8 @@ npm run dev
 | `GET /api/incidents/{id}/resources/suggestions?limit=6` | Free units by ETA, with distance |
 | `GET /api/resources` · `GET /api/airspace?incidentId=` | The fleet with its state; live airspace reservations (GeoJSON areas) |
 | `GET /api/detections?hours=24&modisConfidenceAbove=70&viirsConfidence=nominal,high&includeIndustrial=false&includeOutsideArea=false` | Raw detections with a per-request confidence filter; outside Greece hidden by default |
-| `GET /api/public/fires` | The public map: fires on the board with status, rounded position and danger rating only. Output-cached for 30 s |
+| `GET /api/public/fires` | The public map: fires of the last 7 days that are not closed, with status, rounded position, danger rating and last seen. Output-cached for 30 s |
+| `GET /api/operator/status` | `{ "configured": true }` when the server has an operator key, `false` when it is view-only for everyone |
 | `POST /api/public/reports` | Anyone: `{ "latitude": 38.05, "longitude": 23.8, "kind": "smoke", "note": "…" }` → 201 · 422 outside Greece or note too long · 429 above 3 per 10 minutes |
 | `GET /api/reports?hours=24&includeDismissed=false` | Reports with the nearest open fire within 3 km; `note` only with the operator key |
 | `GET /health/live` · `GET /health/ready` | Liveness; readiness including PostgreSQL |

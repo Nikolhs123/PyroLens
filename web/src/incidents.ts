@@ -1,5 +1,13 @@
 import type { Incident, IncidentStatus } from './api';
+import { CURRENT_HOURS, hoursSince } from './pulses';
 import { ratingStyle } from './ratings';
+
+/**
+ * On the board now: seen by satellites in the last 48 hours, or being handled by a dispatcher. The rest of the
+ * week's fires are "earlier this week": shown faintly, for context.
+ */
+export const isCurrent = (i: { status: IncidentStatus; lastDetectedAt: string }, now: number = Date.now()) =>
+  i.status === 'confirmed' || i.status === 'active' || i.status === 'contained' || hoursSince(i.lastDetectedAt, now) <= CURRENT_HOURS;
 
 export type SortKey = 'id' | 'status' | 'rating' | 'pixels' | 'frp' | 'seen';
 

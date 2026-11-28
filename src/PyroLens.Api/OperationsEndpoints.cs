@@ -50,6 +50,9 @@ public static class OperationsEndpoints
         api.MapGet("/resources", ListResources);
         api.MapGet("/incidents/{id:long}/resources/suggestions", Suggestions);
         api.MapGet("/airspace", ListAirspace);
+        // Whether this server accepts an operator key at all, so the page can explain it instead of failing.
+        api.MapGet("/operator/status", (IOptions<OperatorOptions> options) =>
+            TypedResults.Ok(new { Configured = !string.IsNullOrEmpty(options.Value.Key) }));
 
         // Writes: operator key and rate limit.
         var ops = api.MapGroup("").AddEndpointFilter<OperatorKeyFilter>().RequireRateLimiting(RateLimitPolicy);

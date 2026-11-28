@@ -23,6 +23,13 @@ export const GREECE: LngLatBoundsLike = [
   [28.3, 41.8],
 ];
 export const PADDING = 24;
+
+/** Parts of the map covered by the panel (desktop, left) or the bottom sheet (phone). */
+export interface Insets {
+  left: number;
+  bottom: number;
+}
+const padding = (i: Insets) => ({ top: 0, right: 0, left: i.left, bottom: i.bottom });
 export const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 /**
@@ -36,13 +43,19 @@ export const source = (map: MapLibreMap, id: string): Pick<GeoJSONSource, 'setDa
  * A MapLibre map of Greece that follows the theme. `addLayers` runs for the first style and again after every theme
  * switch (a new style has none of our layers); `onFirstLoad` runs once, e.g. to wire clicks on layer ids.
  * `styleVersion` changes each time the layers are re-added, so data effects can depend on it and push their data again.
+ *
+ * `insets` become the camera's padding: MapLibre then centres and fits everything (Greece, a selected fire) in the
+ * part of the map that is not under the panel, and glides when the panel or sheet changes size.
  */
 export function useBaseMap(
   theme: Theme,
   addLayers: (map: MapLibreMap, theme: Theme) => void,
   onFirstLoad?: (map: MapLibreMap) => void,
   attribution = 'Fires: NASA FIRMS · Weather: Open-Meteo',
+  insets: Insets = { left: 0, bottom: 0 },
 ) {
+  const insetsRef = useRef(insets);
+  insetsRef.current = insets;
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const themeRef = useRef(theme);
@@ -64,7 +77,13 @@ export function useBaseMap(
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
+      // Fewer cached tile levels: less memory on phones.
+      maxTileCacheZoomLevels: 3,
+      fadeDuration: 200,
     });
+    // The constructor fitted Greece to the whole canvas; fit again inside the uncovered part.
+    map.setPadding(padding(insetsRef.current));
+    map.fitBounds(GREECE, { padding: PADDING, animate: false });
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: attribution }), 'bottom-right');
@@ -98,6 +117,16 @@ export function useBaseMap(
     };
     // Created once; the attribution text is fixed per map.
   }, []);
+
+  // The panel or sheet changed size: glide so the same place stays in the middle of what is visible.
+  const appliedInsets = useRef(insets);
+  useEffect(() => {
+    const map = mapRef.current;
+    const previous = appliedInsets.current;
+    if (!map || (previous.left === insets.left && previous.bottom === insets.bottom)) return;
+    appliedInsets.current = insets;
+    map.easeTo({ padding: padding(insets), duration: 320 });
+  }, [insets.left, insets.bottom]);
 
   // Switch basemap with the theme; the 'style.load' handler above restores our layers.
   const appliedTheme = useRef(theme);

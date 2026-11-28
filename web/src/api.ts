@@ -213,7 +213,7 @@ async function getJson<T>(url: string, signal?: AbortSignal, operatorKey?: strin
 
 export const api = {
   status: (signal?: AbortSignal) => getJson<Status>('/api/status', signal),
-  incidents: (signal?: AbortSignal) => getJson<Incident[]>('/api/incidents?hours=48', signal).then((r) => r ?? []),
+  incidents: (signal?: AbortSignal, hours = 48) => getJson<Incident[]>(`/api/incidents?hours=${hours}`, signal).then((r) => r ?? []),
   detections: (signal?: AbortSignal) => getJson<Detection[]>('/api/detections?hours=24', signal).then((r) => r ?? []),
   forecast: (id: number, signal?: AbortSignal) => getJson<Forecast>(`/api/incidents/${id}/forecast`, signal),
   timeline: (id: number, signal?: AbortSignal) => getJson<TimelineEvent[]>(`/api/incidents/${id}/events`, signal).then((r) => r ?? []),
@@ -225,6 +225,8 @@ export const api = {
   reports: (operatorKey: string | null, signal?: AbortSignal) =>
     getJson<Report[]>('/api/reports?hours=24', signal, operatorKey).then((r) => r ?? []),
   publicFires: (signal?: AbortSignal) => getJson<PublicFire[]>('/api/public/fires', signal).then((r) => r ?? []),
+  /** Whether the server has an operator key set up (otherwise it is view-only for everyone). */
+  operatorStatus: () => getJson<{ configured: boolean }>('/api/operator/status'),
 };
 
 // ---------- Dispatcher actions ----------
