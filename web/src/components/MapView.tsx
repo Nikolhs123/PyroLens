@@ -1,11 +1,12 @@
 import type { Feature, Point } from 'geojson';
-import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
+import type { Map as MapLibreMap, Marker } from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
 import type { AirspaceReservation, Detection, Forecast, Incident, Report, Resource } from '../api';
 import { ATTENTION_COLORS, attentionLevel, describeAttention, sortAttention } from '../attention';
 import { bboxOf, padBBox } from '../geo';
 import { isCurrent } from '../incidents';
 import { EMPTY, GREECE, type Insets, PADDING, PAINT, source, useBaseMap } from '../mapBase';
+import { wirePicking } from '../mapPick';
 import { describePlace, nearestPlace } from '../places';
 import { LIVE_HOURS, type Pulse, hoursSince, syncPulses } from '../pulses';
 import { ratingStyle } from '../ratings';
@@ -61,11 +62,17 @@ export function MapView({
     theme,
     addLayers,
     (map) =>
-      wireInteractions(
-        map,
-        (id) => !pickingRef.current && onSelectRef.current(id),
-        (id) => !pickingRef.current && onSelectReportRef.current(id),
-      ),
+      wirePicking(map, {
+        layers: ['incidents', 'reports'],
+        label: (f) => String(f.properties?.label ?? ''),
+        pick: (f) => {
+          const id = Number(f?.properties?.id);
+          if (!f || !Number.isFinite(id)) return;
+          if (f.layer.id === 'reports') onSelectReportRef.current(id);
+          else onSelectRef.current(id);
+        },
+        paused: () => pickingRef.current,
+      }),
     undefined,
     insets,
   );
@@ -471,27 +478,4 @@ function addLayers(map: MapLibreMap, theme: Theme) {
       'circle-stroke-width': ['case', ['get', 'current'], 1.5, 0.75],
     },
   });
-}
-
-/** Hover label and click-to-select on fire and report markers. */
-function wireInteractions(map: MapLibreMap, selectFire: (id: number) => void, selectReport: (id: number) => void) {
-  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: 'pl-popup' });
-
-  for (const [layer, select] of [['incidents', selectFire], ['reports', selectReport]] as const) {
-    map.on('mouseenter', layer, (e) => {
-      map.getCanvas().style.cursor = 'pointer';
-      const feature = e.features?.[0];
-      if (!feature) return;
-      const [lng, lat] = (feature.geometry as Point).coordinates;
-      popup.setLngLat([lng, lat]).setText(String(feature.properties?.label ?? '')).addTo(map);
-    });
-    map.on('mouseleave', layer, () => {
-      map.getCanvas().style.cursor = '';
-      popup.remove();
-    });
-    map.on('click', layer, (e) => {
-      const id = Number(e.features?.[0]?.properties?.id);
-      if (Number.isFinite(id)) select(id);
-    });
-  }
 }

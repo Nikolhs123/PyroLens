@@ -1,12 +1,14 @@
-import type { Point } from 'geojson';
-import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
+import maplibregl, { type Map as MapLibreMap, type Marker, type Popup } from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
-import type { PublicFire } from '../api';
+import type { IncidentStatus, PublicFire } from '../api';
+import { relativeTime } from '../format';
 import { isCurrent } from '../incidents';
 import { type Insets, PAINT, source, useBaseMap } from '../mapBase';
+import { wirePicking } from '../mapPick';
 import { STATUS } from '../operations';
 import { describePlace, nearestPlace } from '../places';
 import { LIVE_HOURS, type Pulse, hoursSince, syncPulses } from '../pulses';
+import { RATINGS } from '../ratings';
 import { type Spot, useSpotPicker } from '../spotPicker';
 import type { Theme } from '../theme';
 
@@ -34,22 +36,41 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  */
 export function PublicMap({ fires, theme, insets, picking, spot, onSpot }: Props) {
   const pulses = useRef(new Map<string, Marker>());
+  const firesRef = useRef(fires);
+  firesRef.current = fires;
+  const card = useRef<{ popup: Popup; id: number | null } | null>(null);
 
   const { container, mapRef, styleVersion, ready } = useBaseMap(theme, addLayers, (map) => wire(map), 'Fires: NASA FIRMS', insets);
   const pickingRef = useSpotPicker(mapRef, ready, picking, spot, onSpot);
 
+  /** Hover shows a fire's one-line label; a click or tap opens its card, a tap on empty map closes it. */
   function wire(map: MapLibreMap) {
-    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: 'pl-popup' });
-    for (const layer of ['fires-official', 'fires-detected']) {
-      map.on('mouseenter', layer, (e) => {
-        const feature = e.features?.[0];
-        if (!feature || pickingRef.current) return;
-        const [lng, lat] = (feature.geometry as Point).coordinates;
-        popup.setLngLat([lng, lat]).setText(String(feature.properties?.label ?? '')).addTo(map);
-      });
-      map.on('mouseleave', layer, () => popup.remove());
-    }
+    const opened = { popup: new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, maxWidth: '270px', className: 'pl-popup pl-card' }), id: null as number | null };
+    card.current = opened;
+    const { hideLabel } = wirePicking(map, {
+      layers: ['fires-official', 'fires-detected'],
+      label: (f) => (Number(f.properties?.id) === opened.id ? null : String(f.properties?.label ?? '')),
+      pick: (f) => {
+        const fire = f && firesRef.current.find((x) => x.id === Number(f.properties?.id));
+        if (!fire) {
+          opened.popup.remove();
+          opened.id = null;
+          return;
+        }
+        hideLabel();
+        opened.id = fire.id;
+        opened.popup.setLngLat([fire.longitude, fire.latitude]).setDOMContent(fireCard(fire)).addTo(map);
+        requestAnimationFrame(() => keepInView(map, opened.popup.getElement()));
+      },
+      paused: () => pickingRef.current,
+    });
+    opened.popup.on('close', () => (opened.id = null));
   }
+
+  // Choosing the place of a report: put any open card away.
+  useEffect(() => {
+    if (picking) card.current?.popup.remove();
+  }, [picking]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -59,20 +80,18 @@ export function PublicMap({ fires, theme, insets, picking, spot, onSpot }: Props
       type: 'FeatureCollection',
       features: fires.map((f) => {
         const current = isCurrent({ status: f.status, lastDetectedAt: f.lastSeenAt }, now);
-        const place = capitalise(describePlace(nearestPlace(f.latitude, f.longitude)));
+        const about = describeFire(f, now);
         return {
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [f.longitude, f.latitude] },
           properties: {
+            id: f.id,
+            radius: f.status !== 'detected' ? 8 : current ? 5 : 3,
             official: f.status !== 'detected',
             current,
             weight: current ? (f.status === 'detected' ? 0.55 : 1) : 0.18,
             color: current ? STATUS[f.status].color : EMBER_COLOR,
-            label: !current
-              ? `${place} · earlier this week`
-              : f.status === 'detected'
-                ? `${place} · seen by satellite, not confirmed`
-                : `${place} · ${STATUS[f.status].label}`,
+            label: `${about.title} · ${about.status.text.toLowerCase()}`,
           },
         };
       }),
@@ -91,6 +110,65 @@ export function PublicMap({ fires, theme, insets, picking, spot, onSpot }: Props
   }, [styleVersion, fires]);
 
   return <div ref={container} className="map" role="region" aria-label="Map of fires in Greece" />;
+}
+
+/** How the public page names each status: what the people handling the fire are doing about it. */
+export const PUBLIC_WORD: Partial<Record<IncidentStatus, string>> = {
+  active: 'Being fought',
+  confirmed: 'Confirmed',
+  contained: 'Contained',
+};
+
+/** What a fire's card says: where, what it is, when it was last seen, and what a satellite-only spot means. */
+export function describeFire(f: PublicFire, now: number = Date.now()) {
+  const current = isCurrent({ status: f.status, lastDetectedAt: f.lastSeenAt }, now);
+  const status = !current
+    ? { text: 'Earlier this week', color: EMBER_COLOR }
+    : f.status === 'detected'
+      ? { text: 'Seen by satellite, not confirmed', color: DETECTION_COLOR }
+      : { text: PUBLIC_WORD[f.status] ?? STATUS[f.status].label, color: STATUS[f.status].color };
+  const danger = current && f.dangerRating ? ` · ${RATINGS[f.dangerRating].short.toLowerCase()} fire danger` : '';
+  return {
+    title: capitalise(describePlace(nearestPlace(f.latitude, f.longitude))),
+    status,
+    meta: `Last seen ${relativeTime(f.lastSeenAt, now)}${danger}`,
+    note: current && f.status === 'detected' ? 'Often farm burning or industry. Dispatchers check each one.' : null,
+  };
+}
+
+function fireCard(f: PublicFire): HTMLElement {
+  const d = describeFire(f);
+  const add = (parent: HTMLElement, tag: string, className: string, text = '') => {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  const root = document.createElement('div');
+  root.className = 'fire-card';
+  add(root, 'strong', 'fire-card-title', d.title);
+  const status = add(root, 'span', 'fire-card-status');
+  add(status, 'i', 'fire-card-dot').style.background = d.status.color;
+  status.append(d.status.text);
+  add(root, 'span', 'fire-card-meta', d.meta);
+  if (d.note) add(root, 'span', 'fire-card-note', d.note);
+  return root;
+}
+
+/** Pans just enough that an opened card is not under the top bar, the panel or the sheet. */
+function keepInView(map: MapLibreMap, el: HTMLElement) {
+  const box = el.getBoundingClientRect();
+  const area = map.getContainer().getBoundingClientRect();
+  const pad = map.getPadding();
+  const margin = 10;
+  const left = area.left + pad.left + margin;
+  const right = area.right - pad.right - margin;
+  const top = area.top + pad.top + margin;
+  const bottom = area.bottom - pad.bottom - margin;
+  const dx = box.left < left ? box.left - left : box.right > right ? box.right - right : 0;
+  const dy = box.top < top ? box.top - top : box.bottom > bottom ? box.bottom - bottom : 0;
+  if (dx || dy) map.panBy([dx, dy], { duration: 350 });
 }
 
 function addLayers(map: MapLibreMap, theme: Theme) {

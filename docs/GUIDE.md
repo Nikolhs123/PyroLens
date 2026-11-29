@@ -580,6 +580,7 @@ checked by `tsc`) and **MapLibre GL** (the map, drawn with WebGL from vector til
 | [`operations.ts`](../web/src/operations.ts) | Status words, log sentences, the forecast sentence |
 | [`theme.ts`](../web/src/theme.ts) · [`styles.css`](../web/src/styles.css) | Light/dark theme: colour variables per theme |
 | [`mapBase.ts`](../web/src/mapBase.ts) | `useBaseMap`: a map of Greece that follows the theme, shared by both pages |
+| [`mapPick.ts`](../web/src/mapPick.ts) | Hover labels and clicks on markers; on touch screens a tap picks the nearest marker within a fingertip |
 | [`public/`](../web/src/public) | The public page: [`PublicApp`](../web/src/public/PublicApp.tsx), its map, and the [report form](../web/src/public/ReportForm.tsx) |
 | [`attention.ts`](../web/src/attention.ts) · [`reports.ts`](../web/src/reports.ts) | Escalation reasons and reports, in words |
 
@@ -591,6 +592,12 @@ How the map works: MapLibre loads a **style** (OpenFreeMap's "liberty" for light
 to draw roads, water and labels from vector tiles. PyroLens adds its own **sources** (data) and **layers** (how to draw
 that data: circles for fires, fills and lines for areas). When the theme changes, the whole style is replaced, so
 PyroLens adds its layers again on the `style.load` event.
+
+How a click finds a fire: MapLibre can tell which features are drawn under a point (`queryRenderedFeatures`), but a
+fire is a dot only 6 to 20 pixels wide and a fingertip covers 40 or more, hiding the dot it is aiming at. So
+[`mapPick.ts`](../web/src/mapPick.ts) asks for everything in a small square around the tap (22 px each way on a
+touch screen, 5 px with a mouse) and picks the marker whose edge is nearest. The choosing part, `nearest`, is a plain
+function with tests; the map part only measures where each marker is on screen (`map.project`).
 
 **Layout and motion, kept light.** A few techniques worth knowing, because they are how apps stay smooth on phones:
 

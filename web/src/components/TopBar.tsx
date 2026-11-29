@@ -9,8 +9,6 @@ import { LogoMark, Wordmark } from './Logo';
 interface Props {
   /** Where the logo leads: the page itself. */
   home: string;
-  /** A fire burned in the last hours: the flame flickers. */
-  live: boolean;
   /** A job is fetching new data right now: a thin line runs along the bottom of the bar. */
   busy: boolean;
   /** The tabs, in the middle. */
@@ -22,10 +20,10 @@ interface Props {
 }
 
 /** The bar across the top: logo, tabs, and what is going on right now. */
-export function TopBar({ home, live, busy, center, right, theme, onToggleTheme }: Props) {
+export function TopBar({ home, busy, center, right, theme, onToggleTheme }: Props) {
   return (
     <header className={busy ? 'topbar busy' : 'topbar'}>
-      <a className={live ? 'brand live' : 'brand'} href={home} aria-label="PyroLens, start page">
+      <a className="brand" href={home} aria-label="PyroLens, start page">
         <LogoMark size={32} />
         <Wordmark />
       </a>

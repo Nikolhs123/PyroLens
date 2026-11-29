@@ -19,7 +19,6 @@ import { dataStamp, needsAttention } from './freshness';
 import { isCurrent } from './incidents';
 import { PHONE_QUERY, useMediaQuery } from './motion';
 import { describePlace, nearestPlace } from './places';
-import { LIVE_HOURS, hoursSince } from './pulses';
 import { REPORT_KIND, reportPlace } from './reports';
 import { type Theme, applyTheme, initialTheme } from './theme';
 import { usePolling } from './usePolling';
@@ -317,8 +316,6 @@ export function App() {
   const insets = isPhone
     ? { top: PHONE_TOPBAR_SPACE, left: 0, bottom: sheet.visible }
     : { top: TOPBAR_SPACE, left: PANEL_SPACE, bottom: 0 };
-  // Something burned in the last hours: the logo's flame flickers.
-  const live = list.some((i) => i.status === 'active' || (isCurrent(i, now) && hoursSince(i.lastDetectedAt, now) <= LIVE_HOURS));
   const operator = (
     <OperatorControl operatorKey={operatorKey} onUnlock={unlock} onLock={lock} onOpen={() => isPhone && sheet.setSnap('full')} />
   );
@@ -359,7 +356,6 @@ export function App() {
 
       <TopBar
         home="/"
-        live={live}
         busy={isBusy(status.data ?? undefined)}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}

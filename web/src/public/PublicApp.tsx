@@ -10,12 +10,11 @@ import { PHONE_QUERY, useCountUp, useMediaQuery } from '../motion';
 import { STATUS } from '../operations';
 import { describePlace, nearestPlace } from '../places';
 import { RATINGS } from '../ratings';
-import { LIVE_HOURS, hoursSince } from '../pulses';
 import { REPORT_COLOR } from '../reports';
 import { type Theme, applyTheme, initialTheme } from '../theme';
 import { usePolling } from '../usePolling';
 import { useSheet } from '../useSheet';
-import { DETECTION_COLOR, PublicMap, type Spot } from './PublicMap';
+import { DETECTION_COLOR, PUBLIC_WORD, PublicMap, type Spot } from './PublicMap';
 import { ReportForm } from './ReportForm';
 
 const REFRESH_MS = 60_000;
@@ -23,11 +22,6 @@ const PANEL_SPACE = 380 + 2 * 14;
 const TOPBAR_SPACE = 82;
 const PHONE_TOPBAR_SPACE = 68;
 const ORDER: IncidentStatus[] = ['active', 'confirmed', 'contained'];
-const PUBLIC_WORD: Partial<Record<IncidentStatus, string>> = {
-  active: 'Being fought',
-  confirmed: 'Confirmed',
-  contained: 'Contained',
-};
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The page for the public: what is burning, and a way to report what you see. */
@@ -61,7 +55,6 @@ export function PublicApp() {
   };
 
   const insets = isPhone ? { top: PHONE_TOPBAR_SPACE, left: 0, bottom: sheet.visible } : { top: TOPBAR_SPACE, left: PANEL_SPACE, bottom: 0 };
-  const live = list.some((f) => f.status === 'active' || (f.status !== 'closed' && hoursSince(f.lastSeenAt, now) <= LIVE_HOURS));
 
   return (
     <div className="app public" data-sheet={isPhone ? sheet.snap : undefined} style={{ '--inset-bottom': `${insets.bottom}px` } as CSSProperties}>
@@ -104,7 +97,6 @@ export function PublicApp() {
 
       <TopBar
         home="/public"
-        live={live}
         busy={false}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -174,7 +166,8 @@ export function PublicApp() {
                   </h2>
                   <p className="hint">
                     {detections === 1 ? '1 hot spot' : `${detections} hot spots`} in the last two days. Many are farm burning or
-                    industry; dispatchers check each one. The faint glow shows where fires were earlier this week.
+                    industry; dispatchers check each one. The faint glow shows where fires were earlier this week.{' '}
+                    {isPhone ? 'Tap' : 'Click'} any dot on the map to see what it is.
                   </p>
                 </section>
               </div>

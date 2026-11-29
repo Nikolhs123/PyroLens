@@ -27,15 +27,15 @@ and (on the roadmap) helps a dispatcher coordinate resources, airspace and publi
 ---
 
 <p align="center">
-  <img src="docs/screenshot-desktop-dark.jpg" alt="The dispatcher view in dark mode: a top bar with the PyroLens logo, the Fires, Reports and Units tabs and how fresh the data is; a floating panel listing a confirmed fire near Elassona that needs attention (no units sent), a fire being fought near Feres and a new detection near Rethymno; and a map of Greece where the week's earlier fires glow as embers and the live fires have rings" width="860">
+  <img src="docs/screenshot-desktop-dark.jpg" alt="The dispatcher view in dark mode: a top bar with the PyroLens logo, the Fires, Reports and Units tabs and how fresh the data is; a floating panel listing a confirmed fire near Elassona that needs attention (no units sent), a fire being fought near Feres and three new detections; and a map of Greece where the week's earlier fires glow as embers and the live fires have rings" width="860">
 </p>
 <p align="center">
-  <img src="docs/screenshot-public-light.jpg" alt="The public page in light mode: the top bar with Fires and Report a fire tabs, three numbers (2 fires being handled, 1 satellite hot spot in 48 hours, 111 this week), a Report a fire button, the list of fires dispatchers are handling, and the bright map of Greece with the week's fires" width="860">
+  <img src="docs/screenshot-public-light.jpg" alt="The public page in light mode: the top bar with Fires and Report a fire tabs, three numbers (2 fires being handled, 3 satellite hot spots in 48 hours, 113 this week), a Report a fire button, the list of fires dispatchers are handling, and the bright map of Greece with the week's fires" width="860">
 </p>
 <p align="center">
-  <img src="docs/screenshot-phone-dark.jpg" alt="On a phone, dark mode: a fire north of Elassona opened from a link, with wind streaks drifting across it from the west-north-west and a label reading 4 km/h from WNW, and the bottom sheet halfway up with the fire's details" width="270">
+  <img src="docs/screenshot-phone-dark.jpg" alt="On a phone, dark mode: a fire north of Elassona opened from a link, with wind streaks drifting across it from the north-north-west and a label reading 6 km/h from NNW, and the bottom sheet halfway up with the fire's details" width="270">
   &nbsp;&nbsp;
-  <img src="docs/screenshot-phone-public.jpg" alt="On a phone, the public page in light mode: the map of Greece with the week's fires and, at the bottom, the sheet with three numbers and the Report a fire button" width="270">
+  <img src="docs/screenshot-phone-public.jpg" alt="On a phone, the public page in light mode: the map of Greece with the week's fires, a card opened by tapping a satellite hot spot south of Rethymno (seen by satellite, not confirmed, last seen 36 hours ago, often farm burning or industry) and, at the bottom, the sheet with three numbers and the Report a fire button" width="270">
 </p>
 
 ## The problem
@@ -140,15 +140,19 @@ web app at another address: the server sends `index.html` for `/public`, and the
 
 ### The web app
 
-A React + TypeScript app (Vite, MapLibre GL, OpenFreeMap vector tiles, Public Sans), built into the API image and
+A React + TypeScript app (Vite, MapLibre GL, OpenFreeMap vector tiles), built into the API image and
 served at `/`. It is written to be read by a person, not decoded:
 
 - **A full-screen map, a top bar and a floating panel**: the bar across the top holds the logo, the tabs, how fresh the
   data is, operator mode and the theme switch. Below it, the panel floats over the left of the map on wide screens; on
   phones it is a **bottom sheet** you drag between three heights (or tap its handle). The map's camera padding follows
   the bar and the panel, so Greece and the selected fire are always centred in the part you can actually see.
-- **A bar that shows what is happening**: the flame flickers when a fire burned in the last hours, a thin glow runs
-  along the bar while the satellites or the weather are being checked, and the tab underline slides.
+- **A bar that shows what is happening**: a thin glow runs along the bar while the satellites or the weather are being
+  checked, and the tab underline slides.
+- **Markers you can tap**: the dots are only a few pixels wide, so on a phone a tap picks the nearest fire or report
+  within a fingertip's reach instead of needing a direct hit; with a mouse, hovering shows a label. On the public page a
+  click or tap opens a small card: where it is, what it is, when it was last seen and, for satellite-only spots, what
+  they often turn out to be.
 - **Tabs**: *Fires* (needs attention, then by status, then *Earlier this week* folded away), *Reports* (from the
   public, new ones first) and *Units* (the whole fleet: on a fire, on hold, ready). The public page has *Fires* and
   *Report a fire*.
@@ -162,8 +166,8 @@ served at `/`. It is written to be read by a person, not decoded:
 - **Light and dark**: follows the system setting until you pick one with the sun/moon button; the map switches
   between OpenFreeMap's "liberty" and "dark" styles and keeps every overlay.
 - **Type and mark**: titles and figures in Bricolage Grotesque, text in Instrument Sans (self-hosted; a browser only
-  downloads the weights a page uses). The logo is a lens reticle around a two-tone flame, drawn as SVG so it takes the
-  theme's colours; the flame flickers while a fire is live.
+  downloads the weights a page uses). The logo is a burnt-orange tile with a white flame seen through a round lens,
+  flat and the same in both themes, beside *PYROLENS* in spaced capitals; the browser tab icon is the same SVG.
 - **Wind on the map**: opening a fire shows its wind as fine streaks drifting the way it blows, faster in a stronger
   wind, with a label (*"11 km/h from NNE"*).
 - **A map key you can move**: drag it by its handle anywhere over the map (it stays inside, below the bar), fold it
