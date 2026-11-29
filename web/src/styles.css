@@ -30,7 +30,8 @@
   --shadow: 0 1px 2px rgba(20, 30, 26, 0.06), 0 12px 32px rgba(20, 30, 26, 0.14);
   --shadow-sm: 0 1px 2px rgba(20, 30, 26, 0.08), 0 4px 12px rgba(20, 30, 26, 0.08);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --sans: "Public Sans", "Segoe UI", system-ui, sans-serif;
+  --sans: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --display: "Bricolage Grotesque", "Instrument Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
   color-scheme: light;
 }
@@ -71,6 +72,11 @@ ul, ol { padding: 0; list-style: none; }
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .hint { color: var(--muted); font-size: 13.5px; }
+/* Titles and figures in the display face. */
+.brand-name, .big-number, .lede, .detail-head h2, .empty-title, .stats dd, .report-form h2, .report-done h2,
+.op-title, .toast-title, .legend-title, .wind-label strong {
+  font-family: var(--display); font-optical-sizing: auto;
+}
 .padded { padding: 20px; }
 .boot { height: 100%; background: var(--page); }
 
@@ -87,10 +93,15 @@ button, input, select { font: inherit; color: inherit; }
   animation: drop-in 0.5s var(--ease) both;
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--ink); text-decoration: none; border-radius: 8px; }
-.brand-name { font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
-.brand .logo { transform-origin: 50% 85%; }
+.brand-name { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); }
+.brand-pyro { color: var(--ember); }
+.logo-mark { flex: none; color: var(--ink); display: block; }
+/* The reticle turns a quarter of a tick on hover: a small, mechanical "focus". */
+.logo-reticle { opacity: 0.9; transform-origin: 16px 16px; transition: transform 0.6s var(--ease); }
+.brand:hover .logo-reticle { transform: rotate(45deg); }
+.logo-flame { transform-box: fill-box; transform-origin: 50% 100%; }
 /* A fire burned in the last hours: the flame flickers, gently. */
-.brand.live .logo { animation: flicker 2.8s ease-in-out infinite; }
+.brand.live .logo-flame { animation: flicker 2.8s ease-in-out infinite; }
 .topbar-center { flex: 1; min-width: 0; height: 100%; display: flex; justify-content: center; }
 .topbar-right { flex: none; display: flex; align-items: center; gap: 10px; }
 .topbar .panel-tabs { height: 100%; padding: 0; gap: 28px; border: 0; }
@@ -132,9 +143,9 @@ button, input, select { font: inherit; color: inherit; }
 .icon-button:hover { background: var(--hover); color: var(--ink); }
 .theme-toggle .icon { transition: transform 0.6s var(--ease); }
 .theme-toggle:hover .icon { transform: rotate(25deg); }
-.lede { font-size: 15px; font-weight: 600; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
-.big-number { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.lede-soft { color: var(--muted); font-weight: 500; font-size: 14px; }
+.lede { font-size: 16px; font-weight: 600; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; letter-spacing: -0.01em; }
+.big-number { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
+.lede-soft { color: var(--muted); font-weight: 600; font-size: 14px; }
 .fresh { font-size: 13px; color: var(--muted); display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 2px; position: relative; flex: none; }
 .live-dot.busy { background: var(--ember); }
@@ -244,7 +255,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Empty and quiet states: a small ember that breathes. */
 .empty { padding: 22px 20px; display: grid; gap: 6px; justify-items: start; }
-.empty-title { font-size: 16px; font-weight: 650; }
+.empty-title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
 .empty.quiet::before {
   content: ''; width: 34px; height: 34px; border-radius: 50%; margin-bottom: 4px;
   background: radial-gradient(circle, rgba(255, 150, 60, 0.75), rgba(255, 110, 20, 0.12) 62%, transparent 70%);
@@ -303,7 +314,7 @@ button, input, select { font: inherit; color: inherit; }
 .detail-head { display: grid; gap: 4px; }
 .eyebrow { font-size: 13px; color: var(--muted); }
 .status-word { font-weight: 600; }
-.detail-head h2 { font-size: 22px; font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; text-wrap: balance; }
+.detail-head h2 { font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
 .meta { font-size: 13.5px; color: var(--ink-2); }
 .coords { font: 12px/1.4 var(--mono); color: var(--faint); }
 .summary { font-size: 15.5px; line-height: 1.55; }
@@ -368,7 +379,7 @@ button, input, select { font: inherit; color: inherit; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
 .stats div { padding: 8px 10px 7px; border-radius: 10px; background: var(--hover); }
 .stats dt { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.stats dd { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stats dd { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .stats.loading dd { color: var(--faint); }
 .report-button { width: 100%; }
 .public-body { padding: 14px 20px 6px; display: grid; gap: 20px; }
@@ -378,7 +389,7 @@ button, input, select { font: inherit; color: inherit; }
 .public-fire:last-child { border-bottom: 0; }
 
 .report-form, .report-done { padding: 16px 20px 6px; display: grid; gap: 16px; }
-.report-form h2, .report-done h2 { font-size: 19px; font-weight: 650; }
+.report-form h2, .report-done h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .report-done::before {
   content: '✓'; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
   background: var(--ok-bg); color: var(--ok); font-size: 22px; font-weight: 700; animation: pop 0.45s var(--ease) both;
@@ -405,7 +416,7 @@ button, input, select { font: inherit; color: inherit; }
 .counter { font-size: 12px; color: var(--faint); justify-self: end; }
 .privacy { font-size: 12.5px; color: var(--muted); }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.drop-in { animation: drop-in 0.5s var(--ease) both; }
+.drop-in > svg { animation: drop-in 0.5s var(--ease) both; }
 
 /* ---------- Map overlays ---------- */
 .map-overlay { position: absolute; z-index: 2; top: 82px; left: calc(14px + 400px + 14px); right: 60px; display: flex; pointer-events: none; }
@@ -432,6 +443,38 @@ button, input, select { font: inherit; color: inherit; }
 }
 .legend-chip-dots { display: inline-flex; padding-left: 2px; }
 .legend-chip-dots i { width: 9px; height: 9px; border-radius: 50%; margin-left: -3px; border: 1.5px solid var(--panel); }
+
+/* Map key and other cards that can be dragged and folded (FloatingCard.tsx). */
+.floating, .floating-chip { pointer-events: auto; }
+.floating.dragging { box-shadow: var(--shadow); }
+.drag-handle { flex: 1; display: inline-flex; align-items: center; gap: 8px; cursor: grab; touch-action: none; user-select: none; }
+.floating.dragging .drag-handle { cursor: grabbing; }
+.grip-dots {
+  width: 8px; height: 14px; flex: none; opacity: 0.8;
+  background-image: radial-gradient(circle, var(--faint) 1.2px, transparent 1.5px); background-size: 4px 4px;
+}
+.legend-close { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; }
+.legend-close:hover { background: var(--hover); color: var(--ink); }
+.legend-wind { width: 16px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--ink)); }
+
+/* Wind over the selected fire (wind.ts): streaks drift where the wind blows, faster in a strong wind. */
+.wind { width: 260px; height: 260px; pointer-events: none; color: var(--ink); --wind-alpha: 0.55; animation: wind-in 0.7s var(--ease) both; }
+:root[data-theme="dark"] .wind { --wind-alpha: 0.7; }
+.wind-field { position: absolute; inset: 0; transform: rotate(var(--wind-rotate)); }
+.streak {
+  position: absolute; left: 0; top: calc(50% + var(--y)); width: var(--len); height: 2px; margin-left: calc(var(--len) * -1);
+  border-radius: 2px; background: linear-gradient(90deg, transparent, currentColor); opacity: 0;
+  animation: wind-streak var(--wind-seconds, 2s) linear infinite; animation-delay: calc(var(--delay) * var(--wind-seconds, 2s));
+}
+.wind-label {
+  position: absolute; left: 50%; top: calc(50% + 24px); transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border-radius: 999px; white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--line-strong); box-shadow: var(--shadow-sm); font-size: 12.5px; color: var(--ink-2);
+}
+.wind-label strong { color: var(--ink); font-weight: 700; font-size: 13px; }
+.wind-arrow-icon { color: var(--link); transform: rotate(var(--arrow-rotate)); transition: transform 0.6s var(--ease); }
+
+.list-actions { display: flex; justify-content: flex-end; padding: 10px 20px 0; }
 
 /* Breathing rings around live fires (HTML markers; see pulses.ts). */
 .pulse { width: var(--pulse-size); height: var(--pulse-size); pointer-events: none; }
@@ -495,6 +538,15 @@ button, input, select { font: inherit; color: inherit; }
   75% { transform: scale(1.04, 0.98) rotate(-1deg); }
 }
 @keyframes progress { to { transform: translateX(300%); } }
+@keyframes wind-streak {
+  0% { transform: translateX(0); opacity: 0; }
+  18% { opacity: var(--wind-alpha); }
+  75% { opacity: var(--wind-alpha); }
+  100% { transform: translateX(calc(260px + var(--len))); opacity: 0; }
+}
+/* Marker elements are positioned by MapLibre through their own transform: animate only opacity on them,
+   and transforms only on their children. */
+@keyframes wind-in { from { opacity: 0; } }
 
 /* Mid-size screens: the status keeps its dot (details on hover), the tabs keep their room. */
 @media (max-width: 1180px) {
@@ -541,5 +593,5 @@ button, input, select { font: inherit; color: inherit; }
     animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important; animation-delay: 0ms !important;
   }
-  .pulse { display: none; }
+  .pulse, .streak { display: none; }
 }

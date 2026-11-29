@@ -10,7 +10,9 @@ import { describePlace, nearestPlace } from '../places';
 import { LIVE_HOURS, type Pulse, hoursSince, syncPulses } from '../pulses';
 import { ratingStyle } from '../ratings';
 import { REPORT_COLOR, describeReport } from '../reports';
+import { type Spot, useSpotPicker } from '../spotPicker';
 import type { Theme } from '../theme';
+import { syncWind } from '../wind';
 import { AIRSPACE_COLORS } from './AirspaceTab';
 
 export const BURNING_COLOR = '#ff5a1f';
@@ -34,6 +36,10 @@ interface Props {
   airspace: AirspaceReservation[];
   reports: Report[];
   selectedReport: Report | null;
+  /** Adding a report: taps choose its place instead of opening fires. */
+  picking: boolean;
+  spot: Spot | null;
+  onSpot: (spot: Spot) => void;
   theme: Theme;
   insets: Insets;
   onSelect: (id: number) => void;
@@ -41,7 +47,8 @@ interface Props {
 }
 
 export function MapView({
-  incidents, detections, selected, forecast, resources, airspace, reports, selectedReport, theme, insets, onSelect, onSelectReport,
+  incidents, detections, selected, forecast, resources, airspace, reports, selectedReport, picking, spot, onSpot, theme, insets, onSelect,
+  onSelectReport,
 }: Props) {
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -49,13 +56,34 @@ export function MapView({
   onSelectReportRef.current = onSelectReport;
   const hadSelection = useRef(false);
   const pulses = useRef(new Map<string, Marker>());
+  const wind = useRef<Marker | null>(null);
   const { container, mapRef, styleVersion, ready } = useBaseMap(
     theme,
     addLayers,
-    (map) => wireInteractions(map, (id) => onSelectRef.current(id), (id) => onSelectReportRef.current(id)),
+    (map) =>
+      wireInteractions(
+        map,
+        (id) => !pickingRef.current && onSelectRef.current(id),
+        (id) => !pickingRef.current && onSelectReportRef.current(id),
+      ),
     undefined,
     insets,
   );
+  const pickingRef = useSpotPicker(mapRef, ready, picking, spot, onSpot);
+
+  // Wind over the selected fire, from its forecast's first hour.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const hour = forecast && selected && forecast.incidentId === selected.id ? forecast.horizons.find((h) => h.horizonHours === 1) : undefined;
+    syncWind(
+      map,
+      wind,
+      hour && selected
+        ? { longitude: selected.longitude, latitude: selected.latitude, fromDegrees: hour.weather.meanWindFromDegrees, speedKmh: hour.weather.meanWindSpeedKmh }
+        : null,
+    );
+  }, [ready, selected?.id, forecast]);
 
   // Fires: current ones by danger colour, earlier ones as dim embers; all feed the glow underneath.
   useEffect(() => {

@@ -4,6 +4,7 @@ import { describeFreshness } from '../freshness';
 import type { Theme } from '../theme';
 import { useNow } from '../usePolling';
 import { Icon } from './Icon';
+import { LogoMark, Wordmark } from './Logo';
 
 interface Props {
   /** Where the logo leads: the page itself. */
@@ -25,10 +26,8 @@ export function TopBar({ home, live, busy, center, right, theme, onToggleTheme }
   return (
     <header className={busy ? 'topbar busy' : 'topbar'}>
       <a className={live ? 'brand live' : 'brand'} href={home} aria-label="PyroLens, start page">
-        <span className="logo" aria-hidden="true">
-          <Icon name="flame" size={24} />
-        </span>
-        <span className="brand-name">PyroLens</span>
+        <LogoMark size={32} />
+        <Wordmark />
       </a>
       <div className="topbar-center">{center}</div>
       <div className="topbar-right">

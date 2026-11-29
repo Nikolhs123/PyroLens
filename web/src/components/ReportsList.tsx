@@ -6,10 +6,12 @@ import { useNow } from '../usePolling';
 interface Props {
   reports: Report[];
   onOpen: (id: number) => void;
+  /** Log a report here (a call, a message), without leaving the page. */
+  onNew: () => void;
 }
 
 /** Reports from the public in the last 24 hours: new ones first, each with the fire it is near (if any). */
-export function ReportsList({ reports, onOpen }: Props) {
+export function ReportsList({ reports, onOpen, onNew }: Props) {
   const now = useNow(30_000);
 
   if (reports.length === 0) {
@@ -17,11 +19,11 @@ export function ReportsList({ reports, onOpen }: Props) {
       <div className="empty">
         <p className="empty-title">No reports in the last 24 hours</p>
         <p className="hint">
-          People can report smoke or flames from the public page. Their reports appear here, and as blue dots on the map.
+          Reports from the public page appear here and as blue dots on the map. A call or a message can be added here too.
         </p>
-        <a className="button" href="/public">
-          Open the public page
-        </a>
+        <button type="button" className="button primary" onClick={onNew}>
+          Add a report
+        </button>
       </div>
     );
   }
@@ -32,6 +34,11 @@ export function ReportsList({ reports, onOpen }: Props) {
 
   return (
     <div className="fire-list">
+      <div className="list-actions">
+        <button type="button" className="button small" onClick={onNew}>
+          + Add a report
+        </button>
+      </div>
       {[
         { id: 'new', title: 'Not looked at yet', list: fresh },
         { id: 'seen', title: 'Seen', list: seen },

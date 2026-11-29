@@ -1,7 +1,10 @@
-import '@fontsource/public-sans/400.css';
-import '@fontsource/public-sans/500.css';
-import '@fontsource/public-sans/600.css';
-import '@fontsource/public-sans/700.css';
+// Text: Instrument Sans, clear at small sizes. Titles and numbers: Bricolage Grotesque, with more character.
+// Browsers download only the weights and character ranges a page actually uses.
+import '@fontsource/instrument-sans/400.css';
+import '@fontsource/instrument-sans/500.css';
+import '@fontsource/instrument-sans/600.css';
+import '@fontsource/bricolage-grotesque/600.css';
+import '@fontsource/bricolage-grotesque/700.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './styles.css';

@@ -1,9 +1,10 @@
-import { type CSSProperties, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { Incident } from '../api';
 import { ATTENTION_COLORS } from '../attention';
 import { RATINGS, ratingStyle } from '../ratings';
 import { REPORT_COLOR } from '../reports';
 import { AIRSPACE_COLORS } from './AirspaceTab';
+import { FloatingCard, KeyDots } from './FloatingCard';
 import { BURNING_COLOR, SELECTED_COLOR } from './MapView';
 
 interface Props {
@@ -18,37 +19,29 @@ interface Props {
   collapsible: boolean;
 }
 
-/** Map key, and the one map setting: show raw satellite pixels. */
+/** Map key, and the one map setting: show raw satellite pixels. Drag it by its title, or fold it away. */
 export function Legend({ selected, showAirspace, showAttention, showReports, showEmbers, showPixels, onTogglePixels, collapsible }: Props) {
-  const [open, setOpen] = useState(!collapsible);
   const colors = {
     '--forecast-color': selected ? ratingStyle(selected).color : BURNING_COLOR,
     '--burning-color': BURNING_COLOR,
   } as CSSProperties;
 
-  if (collapsible && !open) {
-    return (
-      <button type="button" className="legend-chip" onClick={() => setOpen(true)} aria-expanded={false}>
-        <span className="legend-chip-dots" aria-hidden="true">
-          {Object.values(RATINGS).slice(0, 4).map((r) => (
-            <i key={r.code} style={{ background: r.color }} />
-          ))}
-        </span>
-        Map key
-      </button>
-    );
-  }
-
+  // Phone and desktop remember their own position and state; the key makes React start afresh when the layout changes.
+  const storageKey = collapsible ? 'pyrolens.legend.phone' : 'pyrolens.legend';
   return (
-    <div className="legend pop" style={colors} aria-label="Map key">
-      <div className="legend-head">
-        <p className="legend-title">Fire danger</p>
-        {collapsible && (
-          <button type="button" className="legend-close" onClick={() => setOpen(false)} aria-label="Fold the map key">
-            ×
-          </button>
-        )}
-      </div>
+    <FloatingCard
+      key={storageKey}
+      storageKey={storageKey}
+      title="Fire danger"
+      defaultOpen={!collapsible}
+      draggable={!collapsible}
+      style={colors}
+      chip={
+        <>
+          <KeyDots /> Map key
+        </>
+      }
+    >
       <ul className="legend-row">
         {Object.values(RATINGS).map((r) => (
           <li key={r.code}>
@@ -88,6 +81,9 @@ export function Legend({ selected, showAirspace, showAttention, showReports, sho
             <i className="swatch swatch-3h" /> 3 h
           </li>
           <li>
+            <i className="legend-wind" /> Wind
+          </li>
+          <li>
             <i className="legend-dot" style={{ background: SELECTED_COLOR }} /> Unit
           </li>
         </ul>
@@ -106,6 +102,6 @@ export function Legend({ selected, showAirspace, showAttention, showReports, sho
         <input type="checkbox" checked={showPixels} onChange={(e) => onTogglePixels(e.target.checked)} />
         Satellite pixels, last 24 h
       </label>
-    </div>
+    </FloatingCard>
   );
 }

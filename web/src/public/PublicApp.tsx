@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 import { type IncidentStatus, type PublicFire, api } from '../api';
+import { FloatingCard, KeyDots } from '../components/FloatingCard';
 import { Icon } from '../components/Icon';
 import { PanelTabs } from '../components/PanelTabs';
 import { TopBar } from '../components/TopBar';
@@ -67,7 +68,18 @@ export function PublicApp() {
       <main className="map-wrap">
         <PublicMap fires={list} theme={theme} insets={insets} picking={reporting} spot={spot} onSpot={setSpot} />
         <div className="map-overlay">
-          <div className="legend pop" aria-label="Map key">
+          <FloatingCard
+            key={isPhone ? 'phone' : 'wide'}
+            storageKey={isPhone ? 'pyrolens.public-legend.phone' : 'pyrolens.public-legend'}
+            title="Map key"
+            defaultOpen={!isPhone}
+            draggable={!isPhone}
+            chip={
+              <>
+                <KeyDots /> Map key
+              </>
+            }
+          >
             <ul className="legend-row">
               {ORDER.map((s) => (
                 <li key={s}>
@@ -86,7 +98,7 @@ export function PublicApp() {
                 </li>
               )}
             </ul>
-          </div>
+          </FloatingCard>
         </div>
       </main>
 

@@ -279,5 +279,8 @@ export const actions = {
 };
 
 /** Anyone can send a report; `website` is the hidden field that only bots fill in. */
-export const submitReport = (report: { latitude: number; longitude: number; kind: ReportKind; note?: string; website?: string }) =>
-  send<ReportReceipt>('POST', '/api/public/reports', null, report);
+export const submitReport = (
+  report: { latitude: number; longitude: number; kind: ReportKind; note?: string; website?: string },
+  /** A dispatcher logging calls sends the operator key, which skips the per-person spam limit. */
+  operatorKey: string | null = null,
+) => send<ReportReceipt>('POST', '/api/public/reports', operatorKey, report);

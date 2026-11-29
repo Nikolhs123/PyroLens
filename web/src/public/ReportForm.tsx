@@ -2,19 +2,25 @@ import { type FormEvent, useState } from 'react';
 import { type ReportKind, submitReport } from '../api';
 import { describePlace, nearestPlace } from '../places';
 import { REPORT_KIND } from '../reports';
-import type { Spot } from './PublicMap';
+import type { Spot } from '../spotPicker';
 
 interface Props {
   spot: Spot | null;
   onSpot: (spot: Spot) => void;
   onClose: () => void;
+  /** `dispatcher`: logged from the Reports tab (a call, a message); the wording changes and the key skips the spam limit. */
+  variant?: 'public' | 'dispatcher';
+  operatorKey?: string | null;
+  /** The report was stored; its id (null only when the server quietly dropped it as spam). */
+  onSent?: (id: number | null) => void;
 }
 
 const MAX_NOTE = 500;
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Three short steps: where, what, anything else. No name, no phone number. */
-export function ReportForm({ spot, onSpot, onClose }: Props) {
+export function ReportForm({ spot, onSpot, onClose, variant = 'public', operatorKey = null, onSent }: Props) {
+  const dispatcher = variant === 'dispatcher';
   const [kind, setKind] = useState<ReportKind>('smoke');
   const [note, setNote] = useState('');
   const [website, setWebsite] = useState('');
@@ -48,9 +54,13 @@ export function ReportForm({ spot, onSpot, onClose }: Props) {
     if (!spot) return;
     setSending(true);
     setProblem(null);
-    const result = await submitReport({ ...spot, kind, note: note.trim() || undefined, website: website || undefined });
+    const result = await submitReport({ ...spot, kind, note: note.trim() || undefined, website: website || undefined }, operatorKey);
     setSending(false);
     if (result.ok) {
+      if (onSent) {
+        onSent(result.value.id);
+        return;
+      }
       setThanks(result.value.message);
     } else if (result.status === 429) {
       setProblem('You have sent several reports in a short time. Please wait a few minutes and try again.');
@@ -73,9 +83,15 @@ export function ReportForm({ spot, onSpot, onClose }: Props) {
 
   return (
     <form className="report-form" onSubmit={send} aria-labelledby="report-title">
-      <h2 id="report-title">Report a fire</h2>
+      <h2 id="report-title">{dispatcher ? 'Add a report' : 'Report a fire'}</h2>
       <p className="hint">
-        If anyone is in danger, call <strong>112</strong> first. This form only tells the dispatchers what you see.
+        {dispatcher ? (
+          <>For a call or a message from someone who sees a fire: mark the place, what they saw, and anything they said.</>
+        ) : (
+          <>
+            If anyone is in danger, call <strong>112</strong> first. This form only tells the dispatchers what you see.
+          </>
+        )}
       </p>
 
       <fieldset>
@@ -126,10 +142,12 @@ export function ReportForm({ spot, onSpot, onClose }: Props) {
         <input type="text" name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
       </label>
 
-      <p className="privacy">
-        We do not ask for your name or phone number, and we do not keep your IP address with the report. We keep the place, what
-        you saw and your note.
-      </p>
+      {!dispatcher && (
+        <p className="privacy">
+          We do not ask for your name or phone number, and we do not keep your IP address with the report. We keep the place,
+          what you saw and your note.
+        </p>
+      )}
 
       {problem && (
         <p className="message problem" role="alert">

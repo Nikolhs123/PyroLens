@@ -7,13 +7,10 @@ import { type Insets, PAINT, source, useBaseMap } from '../mapBase';
 import { STATUS } from '../operations';
 import { describePlace, nearestPlace } from '../places';
 import { LIVE_HOURS, type Pulse, hoursSince, syncPulses } from '../pulses';
-import { REPORT_COLOR } from '../reports';
+import { type Spot, useSpotPicker } from '../spotPicker';
 import type { Theme } from '../theme';
 
-export interface Spot {
-  latitude: number;
-  longitude: number;
-}
+export type { Spot };
 
 /** Satellite detections nobody has confirmed yet: a ring, so they read as "maybe". */
 export const DETECTION_COLOR = '#d2601f';
@@ -36,14 +33,10 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * a breathing ring on what is burning now, and the pin of a report being written.
  */
 export function PublicMap({ fires, theme, insets, picking, spot, onSpot }: Props) {
-  const pickingRef = useRef(picking);
-  pickingRef.current = picking;
-  const onSpotRef = useRef(onSpot);
-  onSpotRef.current = onSpot;
-  const marker = useRef<Marker | null>(null);
   const pulses = useRef(new Map<string, Marker>());
 
   const { container, mapRef, styleVersion, ready } = useBaseMap(theme, addLayers, (map) => wire(map), 'Fires: NASA FIRMS', insets);
+  const pickingRef = useSpotPicker(mapRef, ready, picking, spot, onSpot);
 
   function wire(map: MapLibreMap) {
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: 'pl-popup' });
@@ -56,9 +49,6 @@ export function PublicMap({ fires, theme, insets, picking, spot, onSpot }: Props
       });
       map.on('mouseleave', layer, () => popup.remove());
     }
-    map.on('click', (e) => {
-      if (pickingRef.current) onSpotRef.current({ latitude: e.lngLat.lat, longitude: e.lngLat.lng });
-    });
   }
 
   useEffect(() => {
@@ -99,34 +89,6 @@ export function PublicMap({ fires, theme, insets, picking, spot, onSpot }: Props
       }));
     syncPulses(map, pulses.current, live);
   }, [styleVersion, fires]);
-
-  // Crosshair while choosing a place.
-  useEffect(() => {
-    const canvas = mapRef.current?.getCanvas();
-    if (canvas) canvas.style.cursor = picking ? 'crosshair' : '';
-  }, [picking, ready]);
-
-  // The report's pin: draggable, so a rough tap can be corrected.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (!spot) {
-      marker.current?.remove();
-      marker.current = null;
-      return;
-    }
-    if (!marker.current) {
-      marker.current = new maplibregl.Marker({ color: REPORT_COLOR, draggable: true }).setLngLat([spot.longitude, spot.latitude]).addTo(map);
-      marker.current.getElement().classList.add('drop-in');
-      marker.current.on('dragend', () => {
-        const { lat, lng } = marker.current!.getLngLat();
-        onSpotRef.current({ latitude: lat, longitude: lng });
-      });
-      map.flyTo({ center: [spot.longitude, spot.latitude], zoom: Math.max(map.getZoom(), 11), duration: 900 });
-    } else {
-      marker.current.setLngLat([spot.longitude, spot.latitude]);
-    }
-  }, [spot, ready]);
 
   return <div ref={container} className="map" role="region" aria-label="Map of fires in Greece" />;
 }

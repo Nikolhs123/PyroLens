@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using NetTopologySuite.IO.Converters;
 using PyroLens.Api;
 using PyroLens.Infrastructure;
@@ -32,9 +33,13 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 
     // Reports from the public: 3 per 10 minutes per client is plenty for a person and stops a script flooding the board.
-    options.AddPolicy(ReportEndpoints.SubmitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
-        ClientAddress(http),
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
+    // A dispatcher logging phone calls sends the operator key and is not limited.
+    options.AddPolicy(ReportEndpoints.SubmitPolicy, http =>
+        OperatorKeyFilter.IsValid(http, http.RequestServices.GetRequiredService<IOptions<OperatorOptions>>().Value.Key)
+            ? RateLimitPartition.GetNoLimiter("operator")
+            : RateLimitPartition.GetFixedWindowLimiter(
+                ClientAddress(http),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
 });
 
 // The public map is the page a crowd opens during a big fire; one cached answer every 30 seconds serves them all.

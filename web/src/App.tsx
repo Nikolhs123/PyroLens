@@ -7,6 +7,8 @@ import { Legend } from './components/Legend';
 import { MapView } from './components/MapView';
 import { type PanelTab, PanelTabs } from './components/PanelTabs';
 import { ReportDetail } from './components/ReportDetail';
+import { ReportForm } from './public/ReportForm';
+import type { Spot } from './spotPicker';
 import { ReportsList } from './components/ReportsList';
 import { OperatorControl } from './components/OperatorControl';
 import { PanelSummary } from './components/SidebarHeader';
@@ -70,6 +72,10 @@ export function App() {
   const [selectedId, setSelectedId] = useState<number | null>(opened.fire);
   const [reportId, setReportId] = useState<number | null>(opened.fire ? null : opened.report);
   const [tab, setTab] = useState<Tab>(opened.report && !opened.fire ? 'reports' : opened.tab);
+  // Adding a report from the Reports tab: the form in the panel, the place chosen on this map.
+  const [newReport, setNewReport] = useState(false);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const ownReports = useRef(new Set<number>());
   const [showPixels, setShowPixels] = useState(false);
   const [operatorKey, setOperatorKey] = useState<string | null>(readKey);
   const [theme, setTheme] = useState<Theme>(initialTheme);
@@ -166,6 +172,14 @@ export function App() {
   const closeAll = () => {
     setSelectedId(null);
     setReportId(null);
+    setNewReport(false);
+    setSpot(null);
+  };
+  const startNewReport = () => {
+    closeAll();
+    setTab('reports');
+    setNewReport(true);
+    lift();
   };
   const chooseTab = (next: Tab) => {
     closeAll();
@@ -194,7 +208,10 @@ export function App() {
     reports.data,
     (r) => String(r.id),
     (fresh) =>
-      fresh.slice(0, 2).forEach((r) =>
+      fresh
+        .filter((r) => !ownReports.current.has(r.id))
+        .slice(0, 2)
+        .forEach((r) =>
         push({
           id: `report-${r.id}`,
           tone: 'report',
@@ -231,6 +248,8 @@ export function App() {
       if (e.key === 'Escape') {
         setSelectedId(null);
         setReportId(null);
+        setNewReport(false);
+        setSpot(null);
       }
       if (e.key === 'p' || e.key === 'P') setShowPixels((v) => !v);
     };
@@ -247,9 +266,26 @@ export function App() {
   ];
 
   // What the panel shows: a fire, a report, or the chosen tab. The key restarts the entrance animation.
-  const view = selectedReport ? `report-${selectedReport.id}` : selected ? `fire-${selected.id}` : tab;
+  const view = newReport ? 'new-report' : selectedReport ? `report-${selectedReport.id}` : selected ? `fire-${selected.id}` : tab;
   let body;
-  if (selectedReport) {
+  if (newReport) {
+    body = (
+      <ReportForm
+        variant="dispatcher"
+        operatorKey={operatorKey}
+        spot={spot}
+        onSpot={setSpot}
+        onClose={closeAll}
+        onSent={(id) => {
+          if (id != null) ownReports.current.add(id);
+          closeAll();
+          setTab('reports');
+          if (id != null) setReportId(id);
+          reports.reload();
+        }}
+      />
+    );
+  } else if (selectedReport) {
     body = <ReportDetail report={selectedReport} operatorKey={operatorKey} onOpenFire={openFire} onChanged={refreshAfterAction} onBack={closeAll} />;
   } else if (selected) {
     body = (
@@ -265,7 +301,7 @@ export function App() {
       />
     );
   } else if (tab === 'reports') {
-    body = <ReportsList reports={reportList} onOpen={toggleReport} />;
+    body = <ReportsList reports={reportList} onOpen={toggleReport} onNew={startNewReport} />;
   } else if (tab === 'units') {
     body = <UnitsList resources={resourceList} incidents={list} onOpenFire={openFire} />;
   } else if (incidents.data === undefined) {
@@ -299,6 +335,9 @@ export function App() {
           airspace={liveAirspace}
           reports={reportList}
           selectedReport={selectedReport}
+          picking={newReport}
+          spot={spot}
+          onSpot={setSpot}
           theme={theme}
           insets={insets}
           onSelect={toggleFire}

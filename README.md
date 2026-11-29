@@ -33,7 +33,7 @@ and (on the roadmap) helps a dispatcher coordinate resources, airspace and publi
   <img src="docs/screenshot-public-light.jpg" alt="The public page in light mode: the top bar with Fires and Report a fire tabs, three numbers (2 fires being handled, 1 satellite hot spot in 48 hours, 111 this week), a Report a fire button, the list of fires dispatchers are handling, and the bright map of Greece with the week's fires" width="860">
 </p>
 <p align="center">
-  <img src="docs/screenshot-phone-dark.jpg" alt="On a phone, dark mode: the top bar with the tabs over a full-screen map, and the bottom sheet pulled halfway up with the fire list" width="270">
+  <img src="docs/screenshot-phone-dark.jpg" alt="On a phone, dark mode: a fire north of Elassona opened from a link, with wind streaks drifting across it from the west-north-west and a label reading 4 km/h from WNW, and the bottom sheet halfway up with the fire's details" width="270">
   &nbsp;&nbsp;
   <img src="docs/screenshot-phone-public.jpg" alt="On a phone, the public page in light mode: the map of Greece with the week's fires and, at the bottom, the sheet with three numbers and the Report a fire button" width="270">
 </p>
@@ -161,6 +161,17 @@ served at `/`. It is written to be read by a person, not decoded:
   loads only its own code (the public page ~5 KB of its own, plus the shared map).
 - **Light and dark**: follows the system setting until you pick one with the sun/moon button; the map switches
   between OpenFreeMap's "liberty" and "dark" styles and keeps every overlay.
+- **Type and mark**: titles and figures in Bricolage Grotesque, text in Instrument Sans (self-hosted; a browser only
+  downloads the weights a page uses). The logo is a lens reticle around a two-tone flame, drawn as SVG so it takes the
+  theme's colours; the flame flickers while a fire is live.
+- **Wind on the map**: opening a fire shows its wind as fine streaks drifting the way it blows, faster in a stronger
+  wind, with a label (*"11 km/h from NNE"*).
+- **A map key you can move**: drag it by its handle anywhere over the map (it stays inside, below the bar), fold it
+  into a small *Map key* button, or double-click the handle to put it back; both are remembered. On phones it folds and
+  unfolds in its corner.
+- **Reports without leaving the page**: the *Reports* tab has *Add a report* for a call or a message: the same three
+  steps as the public form, with the place chosen on the dispatcher's map. With the operator key it skips the
+  per-person spam limit.
 - **Fires named after places**: each fire is described from the nearest of about 90 Greek towns, e.g.
   *"9 km southwest of Feres"*. Fires that trip an escalation rule come first under *Needs attention* with the reason;
   the rest are grouped by status (active, confirmed, contained, new detections), with the danger word
