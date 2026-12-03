@@ -170,6 +170,46 @@ Anyone can look at the board. To act on it, you sign in.
   *Manage people*).
 - **Who did what**: fire logs and report reviews record the name of the person signed in.
 
+### Weekly summary, written by an AI model
+
+Every Monday (Greek time) PyroLens writes a short summary of the week before: how many fires, which ones mattered, what
+was sent, what to keep an eye on. A language model writes the words; PyroLens decides the facts.
+
+```mermaid
+flowchart LR
+    SQL["SQL counts the week<br/>(fires, pixels, danger,<br/>units, airspace, reports)"] --> Facts["Facts as JSON<br/>+ top 6 fires named<br/>after their town"]
+    Facts --> Model["Model, asked for strict JSON<br/>(response_format json_schema,<br/>strict: true)"]
+    Model --> Check{"Our checks:<br/>lengths, counts,<br/>known fire ids"}
+    Check -->|ok| Store[("weekly_summaries:<br/>facts + text + model<br/>+ tokens")]
+    Check -->|problems, once| Model
+```
+
+- **The model only puts numbers into words.** SQL counts everything first ([`SummaryService`](src/PyroLens.Infrastructure/Summaries/SummaryService.cs)):
+  fires seen and new (against the week before), pixels, confirmed and closed fires, false alarms, the highest
+  forecast danger, units sent by kind, airspace, reports from the public, and the six biggest fires with their town
+  name (*"6 km south of Feres"*), status and current escalation flags. The facts are stored with the text, and the page
+  shows both, so every sentence can be checked against its numbers.
+- **Structured output, enforced.** The request uses `response_format: json_schema` with `strict: true`, so the provider
+  constrains the model to the [schema](src/PyroLens.Core/Summaries/SummaryPrompt.cs): `headline`, `overview`,
+  `fires[{fireId, summary}]`, `response`, `watch[]`, and `dataNote` (string or null). Strict mode needs every property
+  required and no others allowed, and only basic keywords are portable across providers, so lengths and counts are
+  checked afterwards in C# ([`SummaryRules`](src/PyroLens.Core/Summaries/SummaryRules.cs)).
+- **Checked, then corrected once.** A schema cannot know which fires exist, so every `fireId` must be one of the fires
+  the model was given; texts must be non-empty and short enough; an answer cut off at the token limit is refused. If
+  anything is wrong, the model gets its answer back with the list of problems and one more try. A second failure stores
+  nothing: no summary beats a wrong one.
+- **Nothing personal leaves the server.** Only counts, statuses and town names go to the model: no dispatcher names
+  and no notes from the public, which also means no text from outside that could carry instructions to the model.
+- **Quiet weeks cost nothing.** A week with no fire, report or unit sent gets a fixed text without calling a model.
+- **Once a week, once.** While the site is awake it checks every hour whether last week's summary exists; a unique
+  index allows one per week and an advisory lock lets only one be written at a time. On the free plan, that means
+  soon after the first visit of the week. Admins can also ask for one covering the last 7 days.
+- **Free, and not tied to one provider.** It calls any OpenAI-compatible API through the official
+  [OpenAI .NET SDK](https://github.com/openai/openai-dotnet) (`ChatClient`, typed `HttpClient`, the SDK's own retries
+  for 429 and 5xx). The default is [Groq](https://console.groq.com)'s free plan with `openai/gpt-oss-120b` and low
+  reasoning effort; OpenAI itself is two settings away (`Llm__BaseUrl`, `Llm__Model`). Without `Llm__ApiKey` the
+  feature is off and the rest of the site is unchanged. Tokens in and out are stored with each summary.
+
 ### The web app
 
 A React + TypeScript app (Vite, MapLibre GL, OpenFreeMap vector tiles), built into the API image and
@@ -227,8 +267,12 @@ served at `/`. It is written to be read by a person, not decoded:
 - **Map**: dots coloured by danger and sized by pixels; the selected fire's burning area, +1 h area and +3 h outline,
   its units with lines from their bases; airspace circles (teal low, violet high); optional raw pixels of the last 24 h.
   Refreshes every minute (units and airspace every 15 s). Keyboard: `Esc` back to the list, `P` pixel layer.
-- **Shareable links**: the address follows what is open, so `/?fire=38`, `/?report=5` or `/?tab=units` can be copied
-  and sent; opening one shows that fire, report or tab (on a phone, with the sheet already half open).
+- **Weekly summary**: the newest one's headline sits at the top of the *Fires* tab. Opened, it shows the text with an
+  *AI* label naming the model, fires you can click through to, what to watch, the numbers it was written from, its
+  token cost, and the earlier summaries. Admins can write one for the last 7 days.
+- **Shareable links**: the address follows what is open, so `/?fire=38`, `/?report=5`, `/?summary=latest` or
+  `/?tab=units` can be copied and sent; opening one shows that fire, report, summary or tab (on a phone, with the sheet
+  already half open).
 
 ## Architecture
 
@@ -333,6 +377,9 @@ npm run dev
 | `GET /api/public/fires` | The public map: fires of the last 7 days that are not closed, with status, rounded position, danger rating and last seen. Output-cached for 30 s |
 | `POST /api/public/reports` | Anyone: `{ "latitude": 38.05, "longitude": 23.8, "kind": "smoke", "note": "…" }` → 201 · 422 outside Greece or note too long · 429 above 3 per 10 minutes |
 | `GET /api/reports?hours=24&includeDismissed=false` | Reports with the nearest open fire within 3 km; `note` only when signed in |
+| `GET /api/summaries?limit=12` | `{ "enabled", "items": [{ "id", "kind", "period", "headline", … }] }`, newest first; `enabled` says whether the server can write new ones |
+| `GET /api/summaries/{id}` | One summary: `summary` (the model's text), `facts` (the numbers it came from), `model`, `inputTokens`, `outputTokens`, `attempts` |
+| `POST /api/summaries` | Admins: write one for the last 7 days now → 201 · 409 one is being written · 502 the model failed or failed the checks twice · 503 no API key · 429 above 10 an hour |
 | `GET /health/live` · `GET /health/ready` | Liveness; readiness including PostgreSQL |
 
 Accounts (the session is the `pyrolens_session` cookie):
@@ -399,6 +446,14 @@ and danger rising between two forecasts.
 Reports: Athens, Heraklion and a point 1 km off Piraeus accepted, Sofia and the open Ionian Sea refused; the nearest
 fire found within 3 km; long notes refused rather than cut; review only moves forward (seen, then dismissed; twice is a
 conflict); a report near a fire flags it until it is dismissed or 6 hours old.
+Weekly summaries, with a fake model in place of the real one: the facts count a confirmed fire, a unit sent, airspace
+and two reports, name the biggest fire by its town, and contain no dispatcher name or report note; a checked answer is
+stored with its facts and tokens; **an answer about a fire that does not exist is sent back once with the problem and
+fixed**; two bad answers store nothing; a quiet week is written without the model, and only once; **two summaries at
+once: the second is told to wait**. The real HTTP request the OpenAI SDK sends is caught by a fake handler and checked:
+the Groq address, the key as a bearer token, `reasoning_effort`, and `response_format` with the schema and
+`strict: true`. Unit tests cover every check on the model's answer, Monday-to-Monday weeks in Greek time (including the
+clock change) and the same town names as the web app.
 
 The unit tests check the FFDI equation and rating bands, spread rate, ellipse shape and orientation (a north wind pushes
 the fire south, the width is length / LB, a turning wind bends the direction) and both parsers on real responses.
@@ -423,7 +478,7 @@ builds the map, and builds both Docker images.
 - [ ] **LLM assistant**: incident summaries and draft announcements with structured output, fallback and human approval
 - [x] **Citizens**: public map served from cache, report form with spam limits, reports reviewed by dispatchers
 - [x] **Accounts and roles**: sign-in with dispatcher and admin roles, hashed passwords, sessions that end when an account changes
-- [ ] **Weekly summary**: an LLM writes a weekly summary of the fires as structured output
+- [x] **Weekly summary**: an LLM writes a weekly summary from facts counted in SQL, as strict structured output, checked and corrected once
 - [ ] **Alerts**: radius-based alerts to subscribers through a queue with dead-lettering
 - [ ] **Scale**: k6 load tests (telemetry ingest, public map peak, resource races, airspace overlap) with before/after numbers
 - [x] **Live demo** on free tiers: Supabase (PostGIS), GitHub Actions (scheduled jobs), Render (API and map)
@@ -447,8 +502,8 @@ with one conditional `INSERT … ON CONFLICT DO UPDATE`. That way two processes 
 after each other, and the sidebar can say *"Satellites checked 3 min ago"* or *"Checking satellites now…"*.
 
 Secrets live only in the platforms: `DATABASE_URL` and `FIRMS_MAP_KEY` as GitHub repository secrets,
-`ConnectionStrings__PyroLens`, `Firms__MapKey` and the first admin (`Auth__AdminUsername`, `Auth__AdminPassword`) as
-Render environment variables. The app accepts the `postgresql://…` URL exactly as
+`ConnectionStrings__PyroLens`, `Firms__MapKey`, the first admin (`Auth__AdminUsername`, `Auth__AdminPassword`) and the
+model's key (`Llm__ApiKey`, optional) as Render environment variables. The app accepts the `postgresql://…` URL exactly as
 Supabase shows it. Forecasts older than 7 days are deleted to stay well inside the 500 MB free database.
 The API starts even when the database is unreachable and reports it on `/health/ready`, so a bad setting never
 takes the map down. Without `Firms__MapKey` the site does not fetch anything itself (it never loads the sample file
@@ -481,6 +536,11 @@ FIRMS products and fetch bounding box, poll interval, confidence rule, industria
 (`Forecast:DroughtFactor`, 1–10, default 8) and fuel load (`Forecast:FuelLoadTonnesPerHectare`, default 12 t/ha).
 Any value can be overridden with an environment variable, e.g. `Clustering__ClusterDistanceMeters=1000`.
 
+Weekly summaries (API): `Llm__ApiKey` (off when empty), `Llm__BaseUrl` (default Groq's
+`https://api.groq.com/openai/v1`), `Llm__Model` (default `openai/gpt-oss-120b`), `Llm__ReasoningEffort` (`low`; empty
+for models without it), `Llm__MaxOutputTokens` (2500, reasoning included), `Llm__Timeout` (60 s), `Llm__Weekly`
+(write each week by itself, default true) and `Llm__CheckEvery` (1 hour).
+
 The Greece boundary migration is generated by [`tools/build_area_migration.ps1`](tools/build_area_migration.ps1)
 from the Natural Earth file; see the script for the steps.
 
@@ -493,6 +553,7 @@ from the Natural Earth file; see the script for the steps.
 | [Open-Meteo](https://open-meteo.com/) | Hourly temperature, humidity, wind | Free, no key, non-commercial use, fewer than 10,000 calls a day, CC BY 4.0 attribution. 57 incidents every 30 min is about 2,700 locations a day |
 | [CSIRO Spark model library](https://research.csiro.au/spark/resources/model-library/mcarthur) | McArthur Mk5 equations, length-to-breadth ratio, ellipse geometry | Published reference implementation |
 | EFFIS *(roadmap)* | Fire Weather Index | EFFIS terms of use |
+| [Groq](https://console.groq.com) *(optional)* | Writing the weekly summary (`openai/gpt-oss-120b`) | Free plan with rate limits (per minute and per day), no card. Receives only the week's counts, statuses and town names |
 | [OpenFreeMap](https://openfreemap.org) | Vector map tiles, light and dark | Free, no key, no usage limits; provided as-is. Map data © [OpenMapTiles](https://openmaptiles.org), © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) |
 
 Terms and limits change; check each provider before deploying.

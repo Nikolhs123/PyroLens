@@ -30,6 +30,8 @@ services:
       # under Manage people. Never reuse them on a public server; there, set your own as secrets.
       Auth__AdminUsername: admin
       Auth__AdminPassword: local-admin-password
+      # Weekly summaries: a free Groq key in .env (LLM_API_KEY=...) turns them on. Empty: off.
+      Llm__ApiKey: ${LLM_API_KEY:-}
     ports:
       - "8080:8080"
     depends_on:

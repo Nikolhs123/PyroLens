@@ -8,6 +8,7 @@ using PyroLens.Infrastructure.Jobs;
 using PyroLens.Infrastructure.Operations;
 using PyroLens.Infrastructure.Persistence;
 using PyroLens.Infrastructure.Reports;
+using PyroLens.Infrastructure.Summaries;
 using PyroLens.Infrastructure.Users;
 using PyroLens.Infrastructure.Weather;
 
@@ -76,6 +77,16 @@ public static class DependencyInjection
 
         // Accounts: signing in, and the people the admins manage.
         services.AddScoped<UserService>();
+
+        // Weekly summaries written by a language model (off without Llm__ApiKey).
+        services.AddOptions<LlmOptions>().Bind(configuration.GetSection(LlmOptions.Section)).ValidateDataAnnotations().ValidateOnStart();
+        services.AddHttpClient<ISummaryModel, OpenAiCompatibleModel>((provider, http) =>
+        {
+            // The SDK has its own per-try timeout and retries; this only stops a request from hanging forever.
+            var llm = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<LlmOptions>>().Value;
+            http.Timeout = llm.Timeout + TimeSpan.FromSeconds(10);
+        });
+        services.AddScoped<SummaryService>();
 
         return services;
     }

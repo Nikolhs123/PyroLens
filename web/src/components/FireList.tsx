@@ -13,13 +13,15 @@ const GROUP_ORDER: IncidentStatus[] = ['active', 'confirmed', 'contained', 'dete
 interface Props {
   incidents: Incident[];
   onOpen: (id: number) => void;
+  /** Shown above the list: the weekly summary's card. */
+  top?: ReactNode;
 }
 
 /**
  * The board: first the fires that need attention (escalation rules), then the rest grouped by what is happening to
  * them, most dangerous first. Below, folded away, the fires seen earlier in the week. A fire appears once.
  */
-export function FireList({ incidents, onOpen }: Props) {
+export function FireList({ incidents, onOpen, top }: Props) {
   // Ticks so "No units sent for 34 min" counts up between refreshes.
   const now = useNow(30_000);
   const [showEarlier, setShowEarlier] = useState(false);
@@ -37,6 +39,7 @@ export function FireList({ incidents, onOpen }: Props) {
 
   return (
     <div className="fire-list">
+      {top}
       {current.length === 0 && (
         <div className="empty quiet">
           <p className="empty-title">Quiet right now</p>

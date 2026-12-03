@@ -11,6 +11,9 @@ public sealed class PostgisFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder()
         .WithImage("postgis/postgis:17-3.5")
+        // Every test has its own database, and Npgsql keeps a few idle connections open per database for a while;
+        // the default limit of 100 runs out once there are enough tests.
+        .WithCommand("-c", "max_connections=400")
         .Build();
 
     public Task InitializeAsync() => _container.StartAsync();

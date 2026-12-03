@@ -23,6 +23,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddSingleton<DatabaseReadiness>();
 builder.Services.AddHostedService<DatabaseMigrationService>();
 var liveRefreshProblem = AddLiveRefresh(builder);
+builder.Services.AddHostedService<WeeklySummaryService>();
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("postgres", tags: ["ready"]);
 
@@ -49,6 +50,11 @@ builder.Services.AddRateLimiter(options =>
             : RateLimitPartition.GetFixedWindowLimiter(
                 ClientAddress(http),
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
+
+    // Summaries on demand call a language model on a free plan with a daily quota: 10 an hour for all admins together.
+    options.AddPolicy(SummaryEndpoints.WritePolicy, _ => RateLimitPartition.GetFixedWindowLimiter(
+        "everyone",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
 });
 
 // The public map is the page a crowd opens during a big fire; one cached answer every 30 seconds serves them all.
@@ -103,6 +109,7 @@ api.MapPyroLensEndpoints();
 api.MapOperationsEndpoints();
 api.MapReportEndpoints();
 api.MapAuthEndpoints();
+api.MapSummaryEndpoints();
 
 app.Run();
 

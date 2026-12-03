@@ -33,3 +33,7 @@ services:
         sync: false
       - key: Auth__AdminPassword
         sync: false
+      # Weekly summaries written by an AI model. A free Groq API key (console.groq.com, no card) turns them on; without
+      # one the feature is simply off. For OpenAI instead, also set Llm__BaseUrl=https://api.openai.com/v1 and Llm__Model.
+      - key: Llm__ApiKey
+        sync: false

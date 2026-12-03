@@ -631,6 +631,69 @@ page anyone can open:
 name), and [`main.tsx`](../web/src/main.tsx) shows the public view when the path starts with `/public`. Other unknown
 paths, including mistyped `/api/...` ones, still get a 404 instead of a web page.
 
+### Weekly summaries: calling a language model for structured output
+
+The weekly summary is the one place PyroLens uses an AI model. It is built like any other feature that calls an
+outside service you do not control: decide what goes in, constrain what comes out, check it, and plan for failure.
+
+**1. Facts first, words second.** [`SummaryService.GatherFactsAsync`](../src/PyroLens.Infrastructure/Summaries/SummaryService.cs)
+counts the week in SQL and builds a [`WeeklyFacts`](../src/PyroLens.Core/Summaries/WeeklyFacts.cs) record: counts,
+statuses, the six biggest fires with their town name and current flags. The model never sees the database, never
+counts anything, and never gets free text from people (no report notes, no dispatcher names). That keeps personal data
+on the server and leaves nothing in the input that could act as an instruction to the model (*prompt injection*).
+
+**2. The request.** [`OpenAiCompatibleModel`](../src/PyroLens.Infrastructure/Summaries/SummaryModel.cs) uses the
+official OpenAI .NET SDK. Many providers speak the same *chat completions* API, so the SDK works with Groq's free plan
+by changing only the address:
+
+```csharp
+var client = new ChatClient(model, new ApiKeyCredential(apiKey), new OpenAIClientOptions
+{
+    Endpoint = new Uri("https://api.groq.com/openai/v1"),       // OpenAI: https://api.openai.com/v1
+    Transport = new HttpClientPipelineTransport(httpClient),    // the HttpClient from IHttpClientFactory
+});
+var options = new ChatCompletionOptions
+{
+    ResponseFormat = ChatResponseFormat.CreateJsonSchemaFormat("weekly_summary", BinaryData.FromString(schema), jsonSchemaIsStrict: true),
+    MaxOutputTokenCount = 2500,                                 // reasoning + answer
+};
+ChatCompletion completion = await client.CompleteChatAsync([system, user], options, ct);
+```
+
+The conversation is a *system* message (the rules: [`SummaryPrompt.System`](../src/PyroLens.Core/Summaries/SummaryPrompt.cs))
+and a *user* message (the facts as JSON). The answer comes back in `completion.Content[0].Text`, with
+`completion.Usage` (tokens in and out, which is what providers charge and rate-limit by) and `completion.FinishReason`
+(`Length` means it hit the token limit and the JSON is cut off).
+
+**3. Structured output.** `strict: true` asks the provider to constrain the model while it writes, so the answer is
+always JSON of exactly that shape. The rules for a strict schema: every property must be listed in `required` (a value
+that may be absent is written as nullable instead: `"type": ["string", "null"]`), and `additionalProperties` must be
+`false` at every level. Keywords such as `maxLength` or `maxItems` are not supported by every provider, so the schema
+only uses the basic ones and the limits live in our own code.
+
+**4. Check, and correct once.** A schema guarantees shape, not truth. [`SummaryRules.Check`](../src/PyroLens.Core/Summaries/SummaryRules.cs)
+checks what a schema cannot: texts are not empty and not too long, at most 5 fires and 3 watch points, and every
+`fireId` is one of the fires the model was given (a model can invent a number as easily as a sentence). If something is
+wrong, the service sends the conversation back with the model's own answer and the list of problems, and asks once
+more. If that fails too, nothing is stored.
+
+**5. Failure is normal.** The SDK retries rate limits (429) and server errors itself, waiting as long as the provider
+asks. After that, an error becomes a readable message (*"The model service's free limit is used up for now"*), never a
+crash. Without `Llm__ApiKey` the feature is off and everything else works.
+
+**6. Testing without a model.** The service depends on an interface, `ISummaryModel`, so the integration tests give it
+a fake that answers whatever the test needs: a good answer, an answer about fire #999, two bad answers, or a slow one
+to check that a second summary waits. A separate test puts a fake `HttpMessageHandler` under the real SDK and reads the
+HTTP request it sends: the URL, the bearer token, and `response_format` with `strict: true`
+([`SummaryModelTests.cs`](../tests/PyroLens.IntegrationTests/SummaryModelTests.cs)). No test calls a real model, so
+they are free, fast and give the same result every time.
+
+**7. Once a week.** `WeeklySummaryService` (in [`SummaryEndpoints.cs`](../src/PyroLens.Api/SummaryEndpoints.cs)) wakes
+every hour while the site is up and asks for last week's summary. Weeks run Monday to Monday in Greek time
+([`AthensTime`](../src/PyroLens.Core/Summaries/SummaryPeriod.cs)), whatever the server's clock says. A unique index on
+the week's start makes a second copy impossible, and `pg_try_advisory_lock` makes a second writer give up at once
+instead of waiting.
+
 ## 12. The web app (React + TypeScript)
 
 Built with **Vite** (bundler and dev server), **React** (UI as components), **TypeScript** (JavaScript with types,
@@ -733,8 +796,8 @@ dotnet test tests/PyroLens.IntegrationTests        # Docker Desktop must be runn
 - **Supabase** runs PostgreSQL with PostGIS. The app connects through Supabase's *session pooler*, using the
   `postgresql://…` address exactly as Supabase shows it ([`ConnectionStrings.cs`](../src/PyroLens.Infrastructure/Persistence/ConnectionStrings.cs) converts it).
 - **Render** ([`render.yaml`](../render.yaml)) builds the API Dockerfile on every push to `main` and serves
-  https://pyrolens.onrender.com. Settings: `ConnectionStrings__PyroLens`, `Firms__MapKey`, and the first admin
-  (`Auth__AdminUsername`, `Auth__AdminPassword`).
+  https://pyrolens.onrender.com. Settings: `ConnectionStrings__PyroLens`, `Firms__MapKey`, the first admin
+  (`Auth__AdminUsername`, `Auth__AdminPassword`), and optionally `Llm__ApiKey` for the weekly summaries.
 - **The website keeps itself fresh.** With `LiveRefresh__Enabled=true`,
   [`LiveRefreshService.cs`](../src/PyroLens.Api/LiveRefreshService.cs) wakes up every minute and asks `JobRunner` to
   run ingestion if it last started 10 minutes ago or more, and forecasts after 30. A free Render service sleeps after
@@ -772,6 +835,13 @@ Each takes 10–30 minutes and touches a different part.
 9. **See the cache and the limit work.** Run the API locally and request `http://localhost:8080/api/public/fires` twice
    within 30 seconds (`Invoke-WebRequest` in PowerShell, or the browser's network tab): the second answer has an `Age`
    header. Then send four reports in a row with `Invoke-WebRequest -Method Post` and read the fourth status code.
+10. **Structured output.** Add a field `riskLevel` to the summary: one of `"low"`, `"medium"`, `"high"`. Put it in
+    the schema with `"enum"` (and in `required`), add it to `SummaryText`, check it in `SummaryRules`, and show it in
+    `SummaryPanel.tsx`. Which tests fail first, and why is `The_schema_is_strict` one of them if you forget `required`?
+11. **A real model.** Create a free key at console.groq.com, put `LLM_API_KEY=...` in `.env`, run
+    `docker compose up --build`, sign in as `admin` and press *Write a summary of the last 7 days*. Compare the text with
+    the numbers under it. Then change `SummaryPrompt.System` (for example, ask for one sentence per fire at most) and
+    see how the answer changes.
 
 ## 16. Glossary
 
@@ -790,6 +860,11 @@ Each takes 10–30 minutes and touches a different part.
 | GIST | A PostgreSQL index type for spatial and range data |
 | Idempotent | Doing it twice has the same effect as doing it once |
 | Image | A packaged, read-only program plus everything it needs to run (Docker) |
+| JSON Schema | A description of the shape a JSON document must have; with `strict: true` the model can only write that shape |
+| LLM | Large language model: writes text by predicting it, one token at a time |
+| Prompt injection | Text in a model's input that tries to give it new instructions; avoided here by sending only counts and names |
+| Structured output | Asking a model for data in a fixed format (here, JSON matching a schema) instead of free text |
+| Token | The unit a model reads and writes (roughly ¾ of a word); providers count, limit and charge by tokens |
 | Migration | A numbered SQL file that changes the database schema, run once |
 | Optimistic concurrency | Check at write time that nothing changed, instead of locking while the user decides |
 | Upsert | Insert, or update if the row already exists |

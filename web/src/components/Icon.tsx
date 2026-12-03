@@ -29,6 +29,13 @@ const ICONS = {
     </>
   ),
   back: <path d="M19 12H5M11 6l-6 6 6 6" />,
+  forward: <path d="M5 12h14M13 6l6 6-6 6" />,
+  notes: (
+    <>
+      <rect x="5" y="3.5" width="14" height="17" rx="2" />
+      <path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4" />
+    </>
+  ),
   plane: <path d="M12 2.5v19M3.5 13.5 12 10l8.5 3.5M8.5 20.5 12 19l3.5 1.5" />,
   helicopter: (
     <>

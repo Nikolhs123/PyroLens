@@ -194,7 +194,61 @@ public sealed class SignInApiTests(PostgisFixture postgis)
     private static async Task<string?> Detail(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString();
 
-    private async Task<Api> StartAsync(string? connectionString = null)
+    [Fact]
+    public async Task Anyone_reads_summaries_but_only_admins_ask_for_one()
+    {
+        // A key, so summaries are on; the database is empty, so the week is quiet and no model is called.
+        await using var api = await StartAsync(configure: web =>
+        {
+            web.UseSetting("Llm:ApiKey", "test-key");
+            web.UseSetting("Llm:Weekly", "false");
+        });
+        await api.AddAsync("maria.k", Role.User);
+        await api.AddAsync("admin", Role.Admin);
+        var visitor = api.Client();
+        var maria = await api.SignedInAsync("maria.k");
+        var admin = await api.SignedInAsync("admin");
+
+        var before = await visitor.GetFromJsonAsync<JsonElement>("/api/summaries");
+        var byVisitor = await visitor.PostAsync("/api/summaries", null);
+        var byMaria = await maria.PostAsync("/api/summaries", null);
+        var byAdmin = await admin.PostAsync("/api/summaries", null);
+
+        Assert.True(before.GetProperty("enabled").GetBoolean());
+        Assert.Equal(0, before.GetProperty("items").GetArrayLength());
+        Assert.Equal(HttpStatusCode.Unauthorized, byVisitor.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, byMaria.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, byAdmin.StatusCode);
+
+        var written = await byAdmin.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("onDemand", written.GetProperty("kind").GetString());
+        Assert.Equal("admin", written.GetProperty("createdBy").GetString());
+        Assert.Equal("none", written.GetProperty("model").GetString());
+        Assert.Equal(0, written.GetProperty("facts").GetProperty("fires").GetProperty("seen").GetInt32());
+        Assert.StartsWith("A quiet week", written.GetProperty("summary").GetProperty("headline").GetString());
+
+        var id = written.GetProperty("id").GetInt64();
+        var listed = (await visitor.GetFromJsonAsync<JsonElement>("/api/summaries")).GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(id, listed.GetProperty("id").GetInt64());
+        Assert.Equal(HttpStatusCode.OK, (await visitor.GetAsync($"/api/summaries/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await visitor.GetAsync("/api/summaries/999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Without_a_key_summaries_are_off()
+    {
+        await using var api = await StartAsync();
+        await api.AddAsync("admin", Role.Admin);
+        var admin = await api.SignedInAsync("admin");
+
+        var list = await admin.GetFromJsonAsync<JsonElement>("/api/summaries");
+        var write = await admin.PostAsync("/api/summaries", null);
+
+        Assert.False(list.GetProperty("enabled").GetBoolean());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, write.StatusCode);
+    }
+
+    private async Task<Api> StartAsync(string? connectionString = null, Action<IWebHostBuilder>? configure = null)
     {
         connectionString ??= await postgis.CreateDatabaseAsync();
         // Migrates the new database before the API starts, so the tests do not race its background migration.
@@ -206,6 +260,7 @@ public sealed class SignInApiTests(PostgisFixture postgis)
             web.UseSetting("ConnectionStrings:PyroLens", connectionString);
             web.UseSetting("Auth:SessionCheckInterval", "00:00:00");
             web.UseSetting("LiveRefresh:Enabled", "false");
+            configure?.Invoke(web);
         });
         return new Api(factory);
     }

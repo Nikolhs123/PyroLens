@@ -31,4 +31,14 @@ describe('nearestPlace', () => {
   it('says "near" when the fire is at the town', () => {
     expect(describePlace(nearestPlace(40.995, 22.88))).toBe('near Kilkis');
   });
+
+  // The server names fires for the weekly summary with a C# copy of this code (GreekPlaces.cs). The same points are
+  // checked there (GreekPlacesTests), so the summary and the map always agree.
+  it.each([
+    [40.842, 26.174, '6 km south of Feres'],
+    [37.985, 23.73, 'near Athens'],
+    [38.129, 23.525, '22 km northeast of Megara'],
+  ])('names %f, %f like the server: %s', (lat, lon, expected) => {
+    expect(describePlace(nearestPlace(lat, lon))).toBe(expected);
+  });
 });

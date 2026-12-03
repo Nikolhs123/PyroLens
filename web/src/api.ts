@@ -327,3 +327,91 @@ export const people = {
   add: (account: { username: string; displayName: string; role: Role; password: string }) => send<Account>('POST', '/api/users', account),
   change: (id: number, changes: AccountChanges) => send<Account>('PATCH', `/api/users/${id}`, changes),
 };
+
+// ---------- Weekly summaries ----------
+
+/** `weekly`: a Monday–Sunday week, written once it is over. `onDemand`: the 7 days up to when an admin asked. */
+export type SummaryKind = 'weekly' | 'onDemand';
+
+/** One of the period's biggest fires, as the model was told about it. Times are Athens time, already formatted. */
+export interface TopFire {
+  id: number;
+  place: string;
+  status: IncidentStatus;
+  firstSeen: string;
+  lastSeen: string;
+  pixelsInPeriod: number;
+  maxFrpMw: number | null;
+  peakDanger: string | null;
+  unitsSent: number;
+  reportsNearby: number;
+  flagsNow: string[];
+}
+
+/** The numbers a summary was written from. The server counts them; the model only puts them into words. */
+export interface SummaryFacts {
+  period: string;
+  from: string;
+  to: string;
+  writtenAt: string;
+  fires: {
+    seen: number;
+    new: number;
+    newPeriodBefore: number;
+    pixels: number;
+    industrialPixels: number;
+    confirmed: number;
+    contained: number;
+    closed: number;
+    falseAlarms: number;
+    onBoardNow: number;
+  };
+  danger: { highest: string | null; firesVeryHighOrWorse: number };
+  response: { unitsSent: number; unitsSentByKind: Partial<Record<ResourceKind, number>>; firesWithUnits: number; airspaceReservations: number };
+  reports: { received: number; smoke: number; flames: number; other: number; dismissed: number; stillNew: number };
+  topFires: TopFire[];
+}
+
+/** What the model wrote, checked by the server against the facts. */
+export interface SummaryText {
+  headline: string;
+  overview: string;
+  fires: { fireId: number; summary: string }[];
+  response: string;
+  watch: string[];
+  dataNote: string | null;
+}
+
+export interface SummaryListItem {
+  id: number;
+  kind: SummaryKind;
+  period: string;
+  periodStart: string;
+  periodEnd: string;
+  createdAt: string;
+  headline: string;
+}
+
+export interface WeeklySummary extends SummaryListItem {
+  createdBy: string;
+  /** The model that wrote it, or "none" for a quiet week written without one. */
+  model: string;
+  facts: SummaryFacts;
+  summary: SummaryText;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  attempts: number;
+}
+
+export interface SummaryList {
+  /** Whether the server can write new ones (it has a key for the model). */
+  enabled: boolean;
+  items: SummaryListItem[];
+}
+
+export const summaries = {
+  list: (signal?: AbortSignal) => getJson<SummaryList>('/api/summaries', signal).then((r) => r ?? { enabled: false, items: [] }),
+  get: (id: number, signal?: AbortSignal) => getJson<WeeklySummary>(`/api/summaries/${id}`, signal),
+  /** Admins: a summary of the last 7 days, now. Takes as long as the model needs. */
+  write: () => send<WeeklySummary>('POST', '/api/summaries'),
+};

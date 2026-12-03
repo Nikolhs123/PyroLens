@@ -1,6 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from './account';
-import { api } from './api';
+import { api, summaries } from './api';
 import { AccountControl } from './components/AccountControl';
 import { attentionLevel } from './attention';
 import { FireDetail } from './components/FireDetail';
@@ -14,6 +14,7 @@ import type { Spot } from './spotPicker';
 import { ReportsList } from './components/ReportsList';
 import { PeoplePanel } from './components/PeoplePanel';
 import { PanelSummary } from './components/SidebarHeader';
+import { SummaryCard, SummaryPanel } from './components/SummaryPanel';
 import { Toasts, useArrivals, useToasts } from './components/Toasts';
 import { LiveStatus, TopBar, isBusy } from './components/TopBar';
 import { UnitsList } from './components/UnitsList';
@@ -29,6 +30,7 @@ import { useSheet } from './useSheet';
 const REFRESH_MS = 60_000;
 const BUSY_REFRESH_MS = 15_000;
 const OPS_REFRESH_MS = 15_000;
+const SUMMARY_REFRESH_MS = 30 * 60_000;
 /** Width of the floating panel on wide screens, plus its margins. */
 const PANEL_SPACE = 400 + 2 * 14;
 /** Height of the top bar plus its margins: 58 + 14 + 10 on wide screens, 50 + 10 + 8 on phones. */
@@ -39,15 +41,24 @@ type Tab = 'fires' | 'reports' | 'units';
 
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** What the address says to open: /?fire=38, /?report=5 or /?tab=units, so a fire can be shared as a link. */
-function fromAddress(): { fire: number | null; report: number | null; tab: Tab } {
+/**
+ * What the address says to open: /?fire=38, /?report=5, /?summary=3 (or /?summary=latest) or /?tab=units, so a fire
+ * or a summary can be shared as a link.
+ */
+function fromAddress(): { fire: number | null; report: number | null; summary: boolean; summaryId: number | null; tab: Tab } {
   const params = new URLSearchParams(window.location.search);
   const id = (name: string) => {
     const n = Number(params.get(name));
     return Number.isInteger(n) && n > 0 ? n : null;
   };
   const tab = params.get('tab');
-  return { fire: id('fire'), report: id('report'), tab: tab === 'reports' || tab === 'units' ? tab : 'fires' };
+  return {
+    fire: id('fire'),
+    report: id('report'),
+    summary: params.has('summary'),
+    summaryId: id('summary'),
+    tab: tab === 'reports' || tab === 'units' ? tab : 'fires',
+  };
 }
 
 export function App() {
@@ -62,9 +73,12 @@ export function App() {
   const [showPixels, setShowPixels] = useState(false);
   // Admins: the list of people who can sign in, shown in the panel.
   const [showPeople, setShowPeople] = useState(false);
+  // The weekly summaries, shown in the panel; null shows the newest.
+  const [showSummary, setShowSummary] = useState(opened.summary && !opened.fire && !opened.report);
+  const [summaryId, setSummaryId] = useState<number | null>(opened.summaryId);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const sheet = useSheet(isPhone, PHONE_TOPBAR_SPACE, opened.fire || opened.report ? 'half' : 'peek');
+  const sheet = useSheet(isPhone, PHONE_TOPBAR_SPACE, opened.fire || opened.report || opened.summary ? 'half' : 'peek');
   const { toasts, push, dismiss } = useToasts();
   const { user, setUser } = useSession(() =>
     push({ id: 'session', tone: 'info', title: 'Signed out', body: 'Your session ended. Sign in again to act.' }),
@@ -76,12 +90,13 @@ export function App() {
   // Keep the address in step with what is open (without adding history entries), so it can be copied and shared.
   useEffect(() => {
     const params = new URLSearchParams();
-    if (selectedId != null) params.set('fire', String(selectedId));
+    if (showSummary) params.set('summary', summaryId != null ? String(summaryId) : 'latest');
+    else if (selectedId != null) params.set('fire', String(selectedId));
     else if (reportId != null) params.set('report', String(reportId));
     else if (tab !== 'fires') params.set('tab', tab);
     const query = params.toString();
     window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
-  }, [selectedId, reportId, tab]);
+  }, [selectedId, reportId, tab, showSummary, summaryId]);
 
   // The week, so a quiet day still shows where fires were; the list splits current from earlier.
   const incidents = usePolling((s) => api.incidents(s, 168), REFRESH_MS, 'incidents');
@@ -95,6 +110,8 @@ export function App() {
   const timeline = usePolling((s) => api.timeline(selectedId!, s), OPS_REFRESH_MS, selectedId, selectedId != null);
   // Signed in, the server includes the reports' notes; signing in or out asks again.
   const reports = usePolling((s) => api.reports(s), OPS_REFRESH_MS, user ? `reports:${user.id}` : 'reports');
+  const summaryList = usePolling((s) => summaries.list(s), SUMMARY_REFRESH_MS, 'summaries');
+  const canWriteSummary = user?.role === 'admin' && summaryList.data?.enabled === true;
 
   const list = incidents.data ?? [];
   const now = Date.now();
@@ -133,6 +150,7 @@ export function App() {
   const openFire = useCallback(
     (id: number) => {
       setReportId(null);
+      setShowSummary(false);
       setSelectedId(id);
       setTab('fires');
       lift();
@@ -142,6 +160,7 @@ export function App() {
   const toggleFire = useCallback(
     (id: number) => {
       setReportId(null);
+      setShowSummary(false);
       setTab('fires');
       setSelectedId((current) => (current === id ? null : id));
       lift();
@@ -151,6 +170,7 @@ export function App() {
   const toggleReport = useCallback(
     (id: number) => {
       setSelectedId(null);
+      setShowSummary(false);
       setTab('reports');
       setReportId((current) => (current === id ? null : id));
       lift();
@@ -163,10 +183,17 @@ export function App() {
     setNewReport(false);
     setSpot(null);
     setShowPeople(false);
+    setShowSummary(false);
   };
   const openPeople = () => {
     closeAll();
     setShowPeople(true);
+    if (isPhone) sheet.setSnap('full');
+  };
+  const openSummary = () => {
+    closeAll();
+    setSummaryId(null);
+    setShowSummary(true);
     if (isPhone) sheet.setSnap('full');
   };
   const startNewReport = () => {
@@ -236,6 +263,7 @@ export function App() {
         setNewReport(false);
         setSpot(null);
         setShowPeople(false);
+        setShowSummary(false);
       }
       if (e.key === 'p' || e.key === 'P') setShowPixels((v) => !v);
     };
@@ -255,16 +283,34 @@ export function App() {
   const peopleOpen = showPeople && user?.role === 'admin';
   const view = peopleOpen
     ? 'people'
-    : newReport
-      ? 'new-report'
-      : selectedReport
-        ? `report-${selectedReport.id}`
-        : selected
-          ? `fire-${selected.id}`
-          : tab;
+    : showSummary
+      ? 'summary'
+      : newReport
+        ? 'new-report'
+        : selectedReport
+          ? `report-${selectedReport.id}`
+          : selected
+            ? `fire-${selected.id}`
+            : tab;
   let body;
   if (peopleOpen) {
     body = <PeoplePanel me={user} onBack={closeAll} />;
+  } else if (showSummary) {
+    body = (
+      <SummaryPanel
+        list={summaryList.data}
+        selectedId={summaryId}
+        onSelect={setSummaryId}
+        canWrite={canWriteSummary}
+        openFires={new Set(list.map((i) => i.id))}
+        onOpenFire={openFire}
+        onWritten={(written) => {
+          setSummaryId(written.id);
+          summaryList.reload();
+        }}
+        onBack={closeAll}
+      />
+    );
   } else if (newReport) {
     body = (
       <ReportForm
@@ -307,7 +353,13 @@ export function App() {
       <Skeleton />
     );
   } else {
-    body = <FireList incidents={list} onOpen={openFire} />;
+    body = (
+      <FireList
+        incidents={list}
+        onOpen={openFire}
+        top={<SummaryCard latest={summaryList.data?.items[0]} canWrite={canWriteSummary} onOpen={openSummary} />}
+      />
+    );
   }
 
   const insets = isPhone
