@@ -28,7 +28,8 @@ interface Props {
   resources: Resource[];
   airspace: AirspaceReservation[];
   timeline: TimelineEvent[] | undefined;
-  operatorKey: string | null;
+  /** Signed in: the action buttons show. */
+  canAct: boolean;
   /** Something changed on the server: reload shared data. */
   onChanged: () => void;
   onBack: () => void;
@@ -36,7 +37,7 @@ interface Props {
 
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-export function FireDetail({ incident, forecast, resources, airspace, timeline, operatorKey, onChanged, onBack }: Props) {
+export function FireDetail({ incident, forecast, resources, airspace, timeline, canAct, onChanged, onBack }: Props) {
   const [tab, setTab] = useState<Tab>('forecast');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,9 +52,9 @@ export function FireDetail({ incident, forecast, resources, airspace, timeline, 
   };
 
   const move = async (to: IncidentStatus) => {
-    if (!operatorKey) return;
+    if (!canAct) return;
     setBusy(true);
-    const result = await actions.changeStatus(operatorKey, incident.id, incident.status, to);
+    const result = await actions.changeStatus(incident.id, incident.status, to);
     setBusy(false);
     onResult(result.ok, result.ok ? `Done: the fire is now ${STATUS[to].label.toLowerCase()}.` : result.message);
   };
@@ -107,7 +108,7 @@ export function FireDetail({ incident, forecast, resources, airspace, timeline, 
 
       <p className="summary">{forecast === undefined ? 'Loading the forecast…' : forecastSentence(forecast)}</p>
 
-      {operatorKey && incident.nextStatuses.length > 0 && (
+      {canAct && incident.nextStatuses.length > 0 && (
         <div className="actions-row" role="group" aria-label="Change the fire's status">
           {incident.nextStatuses.map((to) => (
             <button
@@ -149,8 +150,8 @@ export function FireDetail({ incident, forecast, resources, airspace, timeline, 
 
       <div className="tab-panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'forecast' && <ForecastTab incident={incident} forecast={forecast} />}
-        {tab === 'units' && <UnitsTab incident={incident} resources={resources} operatorKey={operatorKey} onResult={onResult} />}
-        {tab === 'airspace' && <AirspaceTab incident={incident} reservations={airspace} operatorKey={operatorKey} onResult={onResult} />}
+        {tab === 'units' && <UnitsTab incident={incident} resources={resources} canAct={canAct} onResult={onResult} />}
+        {tab === 'airspace' && <AirspaceTab incident={incident} reservations={airspace} canAct={canAct} onResult={onResult} />}
         {tab === 'log' && <LogTab events={timeline} />}
       </div>
     </article>

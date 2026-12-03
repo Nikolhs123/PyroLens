@@ -149,7 +149,7 @@ button, input, select { font: inherit; color: inherit; }
 .late { color: var(--held); }
 .fresh .busy { color: var(--ink-2); }
 
-/* Operator mode: a pill that opens a card explaining it. */
+/* Account: "Sign in", or the signed-in person, as a pill that opens a card. */
 .op { position: relative; }
 .op-pill {
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; white-space: nowrap; flex: none;
@@ -157,7 +157,22 @@ button, input, select { font: inherit; color: inherit; }
   transition: background-color 0.2s, color 0.2s, border-color 0.2s;
 }
 .op-pill:hover { background: var(--hover); color: var(--ink); }
-.op-pill.on { border-color: color-mix(in srgb, var(--ok) 45%, transparent); color: var(--ok); background: var(--ok-bg); }
+.op-pill.on { padding-left: 4px; color: var(--ink); }
+.op-pill.placeholder { width: 92px; border-style: dashed; opacity: 0.5; }
+.op-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.avatar {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
+  background: var(--hover); color: var(--ink-2); font-size: 10.5px; font-weight: 650; letter-spacing: 0.02em;
+}
+.op-pill.on .avatar, .avatar.admin { background: var(--button-bg); color: var(--button-ink); }
+.avatar.big { width: 38px; height: 38px; font-size: 14px; }
+.account-head { display: flex; align-items: center; gap: 12px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.field {
+  width: 100%; min-width: 0; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--line-strong); background: var(--panel); font-size: 14px;
+}
+.op-form .field + label, .op-form .field + .hint + label, .op-form .op-input + .hint + label { margin-top: 4px; }
 .op-card {
   position: absolute; z-index: 20; top: calc(100% + 8px); right: -42px; width: 330px; max-width: calc(100vw - 28px);
   padding: 16px; display: grid; gap: 10px; font-size: 14px; color: var(--ink-2);
@@ -213,6 +228,8 @@ button, input, select { font: inherit; color: inherit; }
 .button.primary:hover:not(:disabled) { opacity: 0.88; background: var(--button-bg); }
 .button.small { padding: 4px 10px; font-size: 13px; }
 .button.big { padding: 11px 16px; font-size: 15.5px; font-weight: 600; }
+.button.danger { color: var(--problem); border-color: color-mix(in srgb, var(--problem) 40%, transparent); }
+.button.danger:hover:not(:disabled) { background: var(--problem-bg); }
 .button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ---------- Lists ---------- */
@@ -370,6 +387,23 @@ button, input, select { font: inherit; color: inherit; }
 .log p { font-size: 14px; overflow-wrap: anywhere; }
 .log-note { color: var(--ink-2); font-style: italic; }
 
+/* ---------- People (admins) ---------- */
+.people .meta strong { font-weight: 600; color: var(--ink); }
+.person-new { padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; animation: pop 0.25s var(--ease) both; }
+.people-list { display: grid; }
+.person { border-bottom: 1px solid var(--line); }
+.person:last-child { border-bottom: 0; }
+.person-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.person-row .avatar { width: 32px; height: 32px; font-size: 12px; }
+.person.off .person-row { opacity: 0.55; }
+.person-main { display: grid; min-width: 0; flex: 1; }
+.person-name { font-size: 14.5px; font-weight: 500; overflow-wrap: anywhere; }
+.person-you { color: var(--muted); font-weight: 400; }
+.person-meta { font-size: 12.5px; color: var(--muted); }
+.person-edit { display: grid; gap: 14px; padding: 4px 0 16px 44px; animation: view-enter 0.25s var(--ease) both; }
+.person-switch { display: grid; gap: 8px; justify-items: start; }
+.op-form select.field { padding: 6px 8px; }
+
 /* ---------- Public page ---------- */
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
 .stats div { padding: 8px 10px 7px; border-radius: 10px; background: var(--hover); }
@@ -491,6 +525,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .toast-mark { width: 4px; flex: none; background: var(--ember); }
 .toast.report .toast-mark { background: var(--report); }
+.toast.info .toast-mark { background: var(--muted); }
 .toast-body { flex: 1; display: grid; gap: 1px; padding: 10px 12px; text-align: left; background: none; border: 0; cursor: pointer; }
 .toast-title { font-size: 14px; font-weight: 600; }
 .toast-text { font-size: 13px; color: var(--muted); }
@@ -583,6 +618,9 @@ button, input, select { font: inherit; color: inherit; }
   .app[data-sheet="full"] .maplibregl-ctrl-bottom-right, .app[data-sheet="full"] .map-overlay { opacity: 0; pointer-events: none; }
   .toasts { top: 68px; bottom: auto; left: 12px; right: 12px; width: auto; }
   .public .legend { font-size: 11.5px; padding: 7px 10px; }
+  /* The account pill sits at the sheet's right edge: the card lines up with it instead of overhanging. */
+  .op-card { right: 0; max-width: calc(100vw - 32px); }
+  .person-edit { padding-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

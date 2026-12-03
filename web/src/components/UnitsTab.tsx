@@ -7,12 +7,13 @@ import { KindIcon } from './Icon';
 interface Props {
   incident: Incident;
   resources: Resource[];
-  operatorKey: string | null;
+  /** Signed in: the action buttons show. */
+  canAct: boolean;
   /** Report the outcome of an action; shared data is refreshed after it. */
   onResult: (ok: boolean, message: string) => void;
 }
 
-export function UnitsTab({ incident, resources, operatorKey, onResult }: Props) {
+export function UnitsTab({ incident, resources, canAct, onResult }: Props) {
   const now = useNow(1000);
   const [busy, setBusy] = useState<number | null>(null);
   const suggestions = usePolling((s) => api.suggestions(incident.id, s), 30_000, incident.id);
@@ -48,14 +49,14 @@ export function UnitsTab({ incident, resources, operatorKey, onResult }: Props) 
                       {r.status === 'assigned' ? `Sent from ${r.baseName}` : left === 'expired' ? 'Hold ran out' : `On hold, ${left} left to send`}
                     </span>
                   </span>
-                  {operatorKey && (
+                  {canAct && (
                     <span className="unit-actions">
                       {r.status === 'reserved' && left !== 'expired' && (
                         <button
                           type="button"
                           className="button primary small"
                           disabled={busy === r.id}
-                          onClick={() => run(r.id, 'is on its way', () => actions.assign(operatorKey, r.id, incident.id))}
+                          onClick={() => run(r.id, 'is on its way', () => actions.assign(r.id, incident.id))}
                         >
                           Send
                         </button>
@@ -64,7 +65,7 @@ export function UnitsTab({ incident, resources, operatorKey, onResult }: Props) 
                         type="button"
                         className="button small"
                         disabled={busy === r.id}
-                        onClick={() => run(r.id, 'released', () => actions.release(operatorKey, r.id, incident.id))}
+                        onClick={() => run(r.id, 'released', () => actions.release(r.id, incident.id))}
                       >
                         Release
                       </button>
@@ -79,7 +80,7 @@ export function UnitsTab({ incident, resources, operatorKey, onResult }: Props) 
 
       <section>
         <h3>Closest available</h3>
-        {operatorKey && <p className="hint">Hold a unit for 5 minutes while you decide, then send it.</p>}
+        {canAct && <p className="hint">Hold a unit for 5 minutes while you decide, then send it.</p>}
         {!incident.acceptsResources && <p className="hint">Confirm the fire before sending units.</p>}
         {suggestions.data === undefined ? (
           <p className="hint">Looking for units…</p>
@@ -96,13 +97,13 @@ export function UnitsTab({ incident, resources, operatorKey, onResult }: Props) 
                     {r.baseName}, {Math.round(distanceMeters / 1000)} km away, about {etaMinutes} min
                   </span>
                 </span>
-                {operatorKey && (
+                {canAct && (
                   <span className="unit-actions">
                     <button
                       type="button"
                       className="button small"
                       disabled={!incident.acceptsResources || busy === r.id}
-                      onClick={() => run(r.id, 'is on hold for 5 minutes', () => actions.reserve(operatorKey, r.id, incident.id))}
+                      onClick={() => run(r.id, 'is on hold for 5 minutes', () => actions.reserve(r.id, incident.id))}
                     >
                       Hold
                     </button>

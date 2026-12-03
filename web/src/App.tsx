@@ -1,5 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { useSession } from './account';
 import { api } from './api';
+import { AccountControl } from './components/AccountControl';
 import { attentionLevel } from './attention';
 import { FireDetail } from './components/FireDetail';
 import { FireList } from './components/FireList';
@@ -10,7 +12,7 @@ import { ReportDetail } from './components/ReportDetail';
 import { ReportForm } from './public/ReportForm';
 import type { Spot } from './spotPicker';
 import { ReportsList } from './components/ReportsList';
-import { OperatorControl } from './components/OperatorControl';
+import { PeoplePanel } from './components/PeoplePanel';
 import { PanelSummary } from './components/SidebarHeader';
 import { Toasts, useArrivals, useToasts } from './components/Toasts';
 import { LiveStatus, TopBar, isBusy } from './components/TopBar';
@@ -27,7 +29,6 @@ import { useSheet } from './useSheet';
 const REFRESH_MS = 60_000;
 const BUSY_REFRESH_MS = 15_000;
 const OPS_REFRESH_MS = 15_000;
-const KEY_STORAGE = 'pyrolens.operatorKey';
 /** Width of the floating panel on wide screens, plus its margins. */
 const PANEL_SPACE = 400 + 2 * 14;
 /** Height of the top bar plus its margins: 58 + 14 + 10 on wide screens, 50 + 10 + 8 on phones. */
@@ -35,23 +36,6 @@ const TOPBAR_SPACE = 82;
 const PHONE_TOPBAR_SPACE = 68;
 
 type Tab = 'fires' | 'reports' | 'units';
-
-// sessionStorage can be unavailable (private mode, blocked storage); the app works without it.
-const readKey = () => {
-  try {
-    return sessionStorage.getItem(KEY_STORAGE);
-  } catch {
-    return null;
-  }
-};
-const writeKey = (key: string | null) => {
-  try {
-    if (key) sessionStorage.setItem(KEY_STORAGE, key);
-    else sessionStorage.removeItem(KEY_STORAGE);
-  } catch {
-    // Kept in memory only.
-  }
-};
 
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -76,11 +60,16 @@ export function App() {
   const [spot, setSpot] = useState<Spot | null>(null);
   const ownReports = useRef(new Set<number>());
   const [showPixels, setShowPixels] = useState(false);
-  const [operatorKey, setOperatorKey] = useState<string | null>(readKey);
+  // Admins: the list of people who can sign in, shown in the panel.
+  const [showPeople, setShowPeople] = useState(false);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const isPhone = useMediaQuery(PHONE_QUERY);
   const sheet = useSheet(isPhone, PHONE_TOPBAR_SPACE, opened.fire || opened.report ? 'half' : 'peek');
   const { toasts, push, dismiss } = useToasts();
+  const { user, setUser } = useSession(() =>
+    push({ id: 'session', tone: 'info', title: 'Signed out', body: 'Your session ended. Sign in again to act.' }),
+  );
+  const canAct = user != null;
 
   useEffect(() => applyTheme(theme), [theme]);
 
@@ -104,8 +93,8 @@ export function App() {
   const resources = usePolling((s) => api.resources(s), OPS_REFRESH_MS, 'resources');
   const airspace = usePolling((s) => api.airspace(s), OPS_REFRESH_MS, 'airspace');
   const timeline = usePolling((s) => api.timeline(selectedId!, s), OPS_REFRESH_MS, selectedId, selectedId != null);
-  // With the operator key the server includes the reports' notes; a new key means a new request.
-  const reports = usePolling((s) => api.reports(operatorKey, s), OPS_REFRESH_MS, operatorKey ? 'reports:operator' : 'reports');
+  // Signed in, the server includes the reports' notes; signing in or out asks again.
+  const reports = usePolling((s) => api.reports(s), OPS_REFRESH_MS, user ? `reports:${user.id}` : 'reports');
 
   const list = incidents.data ?? [];
   const now = Date.now();
@@ -173,6 +162,12 @@ export function App() {
     setReportId(null);
     setNewReport(false);
     setSpot(null);
+    setShowPeople(false);
+  };
+  const openPeople = () => {
+    closeAll();
+    setShowPeople(true);
+    if (isPhone) sheet.setSnap('full');
   };
   const startNewReport = () => {
     closeAll();
@@ -221,15 +216,6 @@ export function App() {
       ),
   );
 
-  const unlock = (key: string) => {
-    writeKey(key);
-    setOperatorKey(key);
-  };
-  const lock = () => {
-    writeKey(null);
-    setOperatorKey(null);
-  };
-
   // After a dispatcher action, everything it can touch is fetched again at once.
   const refreshAfterAction = () => {
     incidents.reload();
@@ -249,6 +235,7 @@ export function App() {
         setReportId(null);
         setNewReport(false);
         setSpot(null);
+        setShowPeople(false);
       }
       if (e.key === 'p' || e.key === 'P') setShowPixels((v) => !v);
     };
@@ -265,13 +252,23 @@ export function App() {
   ];
 
   // What the panel shows: a fire, a report, or the chosen tab. The key restarts the entrance animation.
-  const view = newReport ? 'new-report' : selectedReport ? `report-${selectedReport.id}` : selected ? `fire-${selected.id}` : tab;
+  const peopleOpen = showPeople && user?.role === 'admin';
+  const view = peopleOpen
+    ? 'people'
+    : newReport
+      ? 'new-report'
+      : selectedReport
+        ? `report-${selectedReport.id}`
+        : selected
+          ? `fire-${selected.id}`
+          : tab;
   let body;
-  if (newReport) {
+  if (peopleOpen) {
+    body = <PeoplePanel me={user} onBack={closeAll} />;
+  } else if (newReport) {
     body = (
       <ReportForm
         variant="dispatcher"
-        operatorKey={operatorKey}
         spot={spot}
         onSpot={setSpot}
         onClose={closeAll}
@@ -285,7 +282,7 @@ export function App() {
       />
     );
   } else if (selectedReport) {
-    body = <ReportDetail report={selectedReport} operatorKey={operatorKey} onOpenFire={openFire} onChanged={refreshAfterAction} onBack={closeAll} />;
+    body = <ReportDetail report={selectedReport} canAct={canAct} onOpenFire={openFire} onChanged={refreshAfterAction} onBack={closeAll} />;
   } else if (selected) {
     body = (
       <FireDetail
@@ -294,7 +291,7 @@ export function App() {
         resources={resourceList}
         airspace={liveAirspace}
         timeline={timeline.data}
-        operatorKey={operatorKey}
+        canAct={canAct}
         onChanged={refreshAfterAction}
         onBack={closeAll}
       />
@@ -316,8 +313,17 @@ export function App() {
   const insets = isPhone
     ? { top: PHONE_TOPBAR_SPACE, left: 0, bottom: sheet.visible }
     : { top: TOPBAR_SPACE, left: PANEL_SPACE, bottom: 0 };
-  const operator = (
-    <OperatorControl operatorKey={operatorKey} onUnlock={unlock} onLock={lock} onOpen={() => isPhone && sheet.setSnap('full')} />
+  const account = (
+    <AccountControl
+      user={user}
+      onSignedIn={setUser}
+      onSignedOut={() => {
+        setUser(null);
+        setShowPeople(false);
+      }}
+      onManagePeople={openPeople}
+      onOpen={() => isPhone && sheet.setSnap('full')}
+    />
   );
 
   return (
@@ -364,7 +370,7 @@ export function App() {
           !isPhone && (
             <>
               <LiveStatus status={status.data ?? undefined} />
-              {operator}
+              {account}
             </>
           )
         }
@@ -383,7 +389,7 @@ export function App() {
             fires={currentCount}
             earlier={list.length - currentCount}
             showStatus={isPhone}
-            extra={isPhone ? operator : undefined}
+            extra={isPhone ? account : undefined}
           />
         </div>
 

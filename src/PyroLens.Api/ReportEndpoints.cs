@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using PyroLens.Core.Forecasting;
 using PyroLens.Core.Incidents;
 using PyroLens.Core.Reports;
@@ -14,7 +13,7 @@ public sealed record ReportRequest(double Latitude, double Longitude, ReportKind
 
 public sealed record ReportReceiptDto(long? Id, string Message);
 
-/// <param name="Note">Only for dispatchers with the operator key: it is free text from anyone.</param>
+/// <param name="Note">Only for signed-in people: it is free text from anyone.</param>
 /// <param name="NearestIncidentId">The open fire nearest to the report, if one is within 3 km.</param>
 public sealed record ReportDto(
     long Id,
@@ -50,7 +49,7 @@ public static class ReportEndpoints
         // For dispatchers.
         api.MapGet("/reports", List);
         api.MapPost("/reports/{id:long}/review", Review)
-            .AddEndpointFilter<OperatorKeyFilter>()
+            .RequireAuthorization(Policies.Dispatcher)
             .RequireRateLimiting(OperationsEndpoints.RateLimitPolicy);
         return api;
     }
@@ -90,7 +89,7 @@ public static class ReportEndpoints
     }
 
     private static async Task<IResult> List(
-        HttpContext http, ReportService reports, IOptions<OperatorOptions> operatorOptions, TimeProvider clock, CancellationToken ct,
+        HttpContext http, ReportService reports, TimeProvider clock, CancellationToken ct,
         int hours = 24, bool includeDismissed = false)
     {
         if (hours is < 1 or > MaxHours)
@@ -98,14 +97,14 @@ public static class ReportEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["hours"] = [$"Must be between 1 and {MaxHours}."] });
         }
 
-        var isOperator = OperatorKeyFilter.IsValid(http, operatorOptions.Value.Key);
+        var signedIn = AuthEndpoints.IsSignedIn(http);
         var list = await reports.ListAsync(clock.GetUtcNow().AddHours(-hours), includeDismissed, ct);
-        return TypedResults.Ok(list.Select(r => ToDto(r, isOperator)).ToList());
+        return TypedResults.Ok(list.Select(r => ToDto(r, withNote: signedIn)).ToList());
     }
 
     private static async Task<IResult> Review(long id, ReviewRequest body, HttpContext http, ReportService reports, CancellationToken ct)
     {
-        var result = await reports.ReviewAsync(id, body.Status, OperationsEndpoints.Actor(http), ct);
+        var result = await reports.ReviewAsync(id, body.Status, AuthEndpoints.Actor(http), ct);
         return result.Outcome switch
         {
             Outcome.Ok => TypedResults.Ok(ToDto(result.Value!, withNote: true)),

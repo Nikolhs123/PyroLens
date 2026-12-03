@@ -8,6 +8,7 @@ using PyroLens.Infrastructure.Jobs;
 using PyroLens.Infrastructure.Operations;
 using PyroLens.Infrastructure.Persistence;
 using PyroLens.Infrastructure.Reports;
+using PyroLens.Infrastructure.Users;
 using PyroLens.Infrastructure.Weather;
 
 namespace PyroLens.Infrastructure;
@@ -72,6 +73,9 @@ public static class DependencyInjection
 
         // Reports from the public.
         services.AddScoped<ReportService>();
+
+        // Accounts: signing in, and the people the admins manage.
+        services.AddScoped<UserService>();
 
         return services;
     }

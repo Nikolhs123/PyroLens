@@ -175,7 +175,7 @@ export interface Report {
   latitude: number;
   longitude: number;
   kind: ReportKind;
-  /** Only sent to dispatchers with the operator key. */
+  /** Only sent to people who are signed in. */
   note: string | null;
   submittedAt: string;
   status: ReportStatus;
@@ -201,11 +201,33 @@ export interface ReportReceipt {
   message: string;
 }
 
-/** GET a JSON resource; null when the API answers 404 (e.g. no forecast yet). */
-async function getJson<T>(url: string, signal?: AbortSignal, operatorKey?: string | null): Promise<T | null> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (operatorKey) headers['X-Operator-Key'] = operatorKey;
-  const response = await fetch(url, { signal, headers });
+// ---------- Accounts ----------
+
+/** `user` is a dispatcher: acts on fires, units, airspace and reports. `admin` also manages the accounts. */
+export type Role = 'user' | 'admin';
+
+/** Who is signed in in this browser. */
+export interface SessionUser {
+  id: number;
+  username: string;
+  displayName: string;
+  role: Role;
+}
+
+/** An account as admins see it. */
+export interface Account {
+  id: number;
+  username: string;
+  displayName: string;
+  role: Role;
+  createdAt: string;
+  lastLoginAt: string | null;
+  disabled: boolean;
+}
+
+/** GET a JSON resource; null when the API answers 404 (e.g. no forecast yet). The session cookie goes along. */
+async function getJson<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+  const response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return (await response.json()) as T;
@@ -221,22 +243,25 @@ export const api = {
   suggestions: (id: number, signal?: AbortSignal) =>
     getJson<Suggestion[]>(`/api/incidents/${id}/resources/suggestions?limit=6`, signal).then((r) => r ?? []),
   airspace: (signal?: AbortSignal) => getJson<AirspaceReservation[]>('/api/airspace', signal).then((r) => r ?? []),
-  /** Reports of the last 24 h, not dismissed. Notes are included only with the operator key. */
-  reports: (operatorKey: string | null, signal?: AbortSignal) =>
-    getJson<Report[]>('/api/reports?hours=24', signal, operatorKey).then((r) => r ?? []),
+  /** Reports of the last 24 h, not dismissed. Notes are included only for people who are signed in. */
+  reports: (signal?: AbortSignal) => getJson<Report[]>('/api/reports?hours=24', signal).then((r) => r ?? []),
   publicFires: (signal?: AbortSignal) => getJson<PublicFire[]>('/api/public/fires', signal).then((r) => r ?? []),
-  /** Whether the server has an operator key set up (otherwise it is view-only for everyone). */
-  operatorStatus: () => getJson<{ configured: boolean }>('/api/operator/status'),
 };
 
-// ---------- Dispatcher actions ----------
+// ---------- Actions (signed in) ----------
 
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; status: number; message: string };
 
-/** Sends a dispatcher action with the operator key; turns problem responses into a readable message. */
-async function send<T>(method: 'GET' | 'POST' | 'DELETE', url: string, key: string | null, body?: unknown): Promise<ActionResult<T>> {
+/** Called when the server says the session is gone (it ended, the password changed or the account was switched off). */
+let onSessionLost: (() => void) | null = null;
+const LOGIN_URL = '/api/auth/login';
+export const whenSessionLost = (handler: (() => void) | null) => {
+  onSessionLost = handler;
+};
+
+/** Sends an action; the session cookie goes along. Turns problem responses into a readable message. */
+async function send<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown): Promise<ActionResult<T>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-  if (key) headers['X-Operator-Key'] = key;
   let response: Response;
   try {
     response = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -249,38 +274,56 @@ async function send<T>(method: 'GET' | 'POST' | 'DELETE', url: string, key: stri
     return { ok: true, value: (text ? JSON.parse(text) : undefined) as T };
   }
 
+  if (response.status === 401 && url !== LOGIN_URL) onSessionLost?.();
+
   let message = `The server answered ${response.status}.`;
   try {
     const problem = (await response.json()) as { title?: string; detail?: string };
     message = problem.detail ?? problem.title ?? message;
   } catch {
-    if (response.status === 429) message = 'Too many actions in a minute. Wait a moment.';
+    // Not a problem document; keep the status.
   }
+  if (response.status === 429) message = 'Too many tries in a short time. Wait a few minutes.';
+  if (response.status === 401 && url !== LOGIN_URL) message = 'Your session has ended. Sign in again.';
   return { ok: false, status: response.status, message };
 }
 
 export const actions = {
-  /** 204 when the key is right; 401 wrong key; 403 when the server has no key (read-only). */
-  checkKey: (key: string) => send<void>('GET', '/api/operator', key),
-  changeStatus: (key: string, id: number, from: IncidentStatus, to: IncidentStatus, note?: string) =>
-    send<{ id: number; status: IncidentStatus }>('POST', `/api/incidents/${id}/status`, key, { from, to, note }),
-  reserve: (key: string, resourceId: number, incidentId: number) =>
-    send<Resource>('POST', `/api/resources/${resourceId}/reserve`, key, { incidentId }),
-  assign: (key: string, resourceId: number, incidentId: number) =>
-    send<Resource>('POST', `/api/resources/${resourceId}/assign`, key, { incidentId }),
-  release: (key: string, resourceId: number, incidentId: number) =>
-    send<Resource>('POST', `/api/resources/${resourceId}/release`, key, { incidentId }),
-  reserveAirspace: (key: string, incidentId: number, level: AirspaceLevel, radiusMeters: number, durationMinutes: number) =>
-    send<AirspaceReservation>('POST', `/api/incidents/${incidentId}/airspace`, key, { level, radiusMeters, durationMinutes }),
-  cancelAirspace: (key: string, reservationId: number) =>
-    send<AirspaceReservation>('DELETE', `/api/airspace/${reservationId}`, key),
-  reviewReport: (key: string, reportId: number, status: 'seen' | 'dismissed') =>
-    send<Report>('POST', `/api/reports/${reportId}/review`, key, { status }),
+  changeStatus: (id: number, from: IncidentStatus, to: IncidentStatus, note?: string) =>
+    send<{ id: number; status: IncidentStatus }>('POST', `/api/incidents/${id}/status`, { from, to, note }),
+  reserve: (resourceId: number, incidentId: number) => send<Resource>('POST', `/api/resources/${resourceId}/reserve`, { incidentId }),
+  assign: (resourceId: number, incidentId: number) => send<Resource>('POST', `/api/resources/${resourceId}/assign`, { incidentId }),
+  release: (resourceId: number, incidentId: number) => send<Resource>('POST', `/api/resources/${resourceId}/release`, { incidentId }),
+  reserveAirspace: (incidentId: number, level: AirspaceLevel, radiusMeters: number, durationMinutes: number) =>
+    send<AirspaceReservation>('POST', `/api/incidents/${incidentId}/airspace`, { level, radiusMeters, durationMinutes }),
+  cancelAirspace: (reservationId: number) => send<AirspaceReservation>('DELETE', `/api/airspace/${reservationId}`),
+  reviewReport: (reportId: number, status: 'seen' | 'dismissed') => send<Report>('POST', `/api/reports/${reportId}/review`, { status }),
 };
 
-/** Anyone can send a report; `website` is the hidden field that only bots fill in. */
-export const submitReport = (
-  report: { latitude: number; longitude: number; kind: ReportKind; note?: string; website?: string },
-  /** A dispatcher logging calls sends the operator key, which skips the per-person spam limit. */
-  operatorKey: string | null = null,
-) => send<ReportReceipt>('POST', '/api/public/reports', operatorKey, report);
+/** Anyone can send a report; `website` is the hidden field that only bots fill in. Signed-in dispatchers skip the spam limit. */
+export const submitReport = (report: { latitude: number; longitude: number; kind: ReportKind; note?: string; website?: string }) =>
+  send<ReportReceipt>('POST', '/api/public/reports', report);
+
+// ---------- Signing in, and the accounts admins manage ----------
+
+export const auth = {
+  /** Who is signed in; null when nobody is. Throws when the server cannot be reached. */
+  me: async (signal?: AbortSignal) => (await getJson<{ user: SessionUser | null }>('/api/auth/me', signal))?.user ?? null,
+  login: (username: string, password: string) => send<{ user: SessionUser }>('POST', LOGIN_URL, { username, password }),
+  logout: () => send<void>('POST', '/api/auth/logout'),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    send<SessionUser>('POST', '/api/auth/password', { currentPassword, newPassword }),
+};
+
+export interface AccountChanges {
+  displayName?: string;
+  role?: Role;
+  disabled?: boolean;
+  newPassword?: string;
+}
+
+export const people = {
+  list: () => send<Account[]>('GET', '/api/users'),
+  add: (account: { username: string; displayName: string; role: Role; password: string }) => send<Account>('POST', '/api/users', account),
+  change: (id: number, changes: AccountChanges) => send<Account>('PATCH', `/api/users/${id}`, changes),
+};

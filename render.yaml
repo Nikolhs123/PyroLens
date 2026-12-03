@@ -27,3 +27,9 @@ services:
       # Without it the site stays up and simply does not fetch data itself.
       - key: Firms__MapKey
         sync: false
+      # The first admin, created at start when no account has this username. Choose both yourself and add them in the
+      # service's Environment tab; after that, add everyone else in the app (account menu > Manage people).
+      - key: Auth__AdminUsername
+        sync: false
+      - key: Auth__AdminPassword
+        sync: false

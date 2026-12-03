@@ -20,6 +20,7 @@ public sealed class PyroLensDbContext(DbContextOptions<PyroLensDbContext> option
     public DbSet<AirspaceReservation> Airspace => Set<AirspaceReservation>();
     public DbSet<JobRun> JobRuns => Set<JobRun>();
     public DbSet<CitizenReport> Reports => Set<CitizenReport>();
+    public DbSet<UserAccount> Users => Set<UserAccount>();
 
     /// <summary>Database spelling of an enum value: StatusChanged -> "status_changed".</summary>
     public static string ToSnakeCase<T>(T value) where T : struct, Enum =>
@@ -196,6 +197,21 @@ public sealed class PyroLensDbContext(DbContextOptions<PyroLensDbContext> option
             e.Property(x => x.Status).HasColumnName("status").HasConversion(SnakeCase<Core.Reports.ReportStatus>());
             e.Property(x => x.ReviewedBy).HasColumnName("reviewed_by");
             e.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
+        });
+
+        model.Entity<UserAccount>(e =>
+        {
+            e.ToTable("users");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").ValueGeneratedOnAdd();
+            e.Property(x => x.Username).HasColumnName("username");
+            e.Property(x => x.DisplayName).HasColumnName("display_name");
+            e.Property(x => x.Role).HasColumnName("role").HasConversion(SnakeCase<Core.Users.Role>());
+            e.Property(x => x.PasswordHash).HasColumnName("password_hash");
+            e.Property(x => x.SecurityStamp).HasColumnName("security_stamp");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.LastLoginAt).HasColumnName("last_login_at");
+            e.Property(x => x.DisabledAt).HasColumnName("disabled_at");
         });
     }
 }

@@ -92,8 +92,8 @@ Every guarantee below is enforced by PostgreSQL, not by checks in application co
   An **exclusion constraint** — `EXCLUDE USING gist (level WITH =, area WITH &&, during WITH &&) WHERE (cancelled_at IS NULL)`
   on a `tstzrange` — makes overlapping reservations impossible; the API turns the violation (`23P01`) into a 409 that
   names the reservation in the way.
-- 🔐 **Operator key**: reads are public; dispatcher actions need the `X-Operator-Key` header (constant-time comparison)
-  and are rate-limited to 30 a minute per client. Without a configured key the server is read-only.
+- 🔐 **Sign-in with roles**: reads are public; actions need a signed-in dispatcher or admin (see
+  [Accounts and roles](#accounts-and-roles)) and are rate-limited to 30 a minute per client.
 
 Measured in the integration tests: **20 concurrent reservations of one aircraft → exactly 1 succeeds, 19 get 409**;
 **10 concurrent overlapping airspace requests → exactly 1 succeeds**.
@@ -135,8 +135,40 @@ web app at another address: the server sends `index.html` for `/public`, and the
   or within 2 km of its coast in the same `INSERT … SELECT … WHERE EXISTS` that stores it.
 - **For dispatchers**: reports appear on their map (blue) and in a *Reports from the public* list with the nearest
   open fire within 3 km. Each one can be marked *seen* or *dismissed* (a conditional update: doing it twice is a 409).
-  Notes are free text from anyone, so the API sends them only with the operator key. A fire with a report nearby in
-  the last 6 hours trips a new escalation rule: *"2 reports from the public nearby"*.
+  Notes are free text from anyone, so the API sends them only to people who are signed in. A fire with a report nearby
+  in the last 6 hours trips a new escalation rule: *"2 reports from the public nearby"*.
+
+### Accounts and roles
+
+Anyone can look at the board. To act on it, you sign in.
+
+| Role | Can |
+|---|---|
+| *No account* | See the board, forecasts, units, airspace and logs; send reports from the public page |
+| **Dispatcher** (`user`) | Also change a fire's status, hold, send and release units, book and cancel airspace, read and review reports |
+| **Admin** (`admin`) | Also add people, rename them, change their role, set a new password for them, switch accounts off and on |
+
+- **Passwords are never stored**, only a hash: PBKDF2-HMAC-SHA512 with a random salt and 210,000 iterations (the OWASP
+  figure), kept as `pbkdf2-sha512$iterations$salt$hash` so the count can be raised later. An older hash is upgraded the
+  next time its owner signs in. Checks run in constant time. The rule is length, not symbols: 10 to 128 characters,
+  and not the username. Built on the .NET class library (`Rfc2898DeriveBytes.Pbkdf2`), with no extra package.
+- **The session is a cookie** that scripts cannot read (`HttpOnly`) and other sites cannot send (`SameSite=Strict`,
+  which also stops cross-site request forgery). It is `Secure` behind HTTPS and lasts 12 hours, extended while used.
+  A wrong password and an unknown username get the same answer after the same slow hash, so the response does not
+  reveal who has an account. Sign-in is limited to 10 tries per 5 minutes per client.
+- **Sessions end when they should**: each account has a *security stamp* that changes with a new password, a new role,
+  or when the account is switched off. Every two minutes a session is checked against its account, so such a change
+  signs that person out everywhere within two minutes. Changing your own password keeps you signed in on that device
+  and signs out the others.
+- **There is always an admin**: admins cannot demote or switch off themselves. Account changes run one at a time
+  (an advisory lock), and only while the acting admin is still an admin. So two admins demoting each other at the same
+  moment still leave one. Accounts are switched off, never deleted, so the names in fire logs still mean someone.
+- **Sessions survive restarts**: the keys that sign and encrypt the cookie (ASP.NET Core Data Protection) are kept in
+  PostgreSQL, not on disk, because the free web service starts on a fresh disk after every deploy and every sleep.
+- **The first admin** comes from two settings, `Auth__AdminUsername` and `Auth__AdminPassword`. It is created at
+  start if that username does not exist yet, and never overwritten. Everyone else is added in the app (account menu →
+  *Manage people*).
+- **Who did what**: fire logs and report reviews record the name of the person signed in.
 
 ### The web app
 
@@ -144,7 +176,7 @@ A React + TypeScript app (Vite, MapLibre GL, OpenFreeMap vector tiles), built in
 served at `/`. It is written to be read by a person, not decoded:
 
 - **A full-screen map, a top bar and a floating panel**: the bar across the top holds the logo, the tabs, how fresh the
-  data is, operator mode and the theme switch. Below it, the panel floats over the left of the map on wide screens; on
+  data is, your account and the theme switch. Below it, the panel floats over the left of the map on wide screens; on
   phones it is a **bottom sheet** you drag between three heights (or tap its handle). The map's camera padding follows
   the bar and the panel, so Greece and the selected fire are always centred in the part you can actually see.
 - **A bar that shows what is happening**: a thin glow runs along the bar while the satellites or the weather are being
@@ -174,8 +206,8 @@ served at `/`. It is written to be read by a person, not decoded:
   into a small *Map key* button, or double-click the handle to put it back; both are remembered. On phones it folds and
   unfolds in its corner.
 - **Reports without leaving the page**: the *Reports* tab has *Add a report* for a call or a message: the same three
-  steps as the public form, with the place chosen on the dispatcher's map. With the operator key it skips the
-  per-person spam limit.
+  steps as the public form, with the place chosen on the dispatcher's map. Signed-in people skip the per-person spam
+  limit.
 - **Fires named after places**: each fire is described from the nearest of about 90 Greek towns, e.g.
   *"9 km southwest of Feres"*. Fires that trip an escalation rule come first under *Needs attention* with the reason;
   the rest are grouped by status (active, confirmed, contained, new detections), with the danger word
@@ -187,9 +219,11 @@ served at `/`. It is written to be read by a person, not decoded:
   *Airspace*: reservations and a form for new ones. *Log*: the timeline as sentences (*"Nick sent AIR-01."*). Conflicts
   come back as the server's own sentence, e.g. "High (aircraft) airspace there is already reserved 23:07–01:07 UTC by
   reservation 1".
-- **Operator mode**: everyone can look; dispatchers unlock actions with the operator key (the `Operator__Key` server
-  setting). The *View only* pill opens a card that says what the key allows, and says so plainly when the server has
-  no key at all (`GET /api/operator/status`). The key is kept for the browser tab only.
+- **Sign in**: everyone can look. *Sign in* in the top bar opens a card that says what signing in allows, with the
+  form. Signed in, the same place shows your initials and name, and opens your account: *Change password*, *Sign out*
+  and, for admins, *Manage people*. That opens the list in the panel, where an admin adds people, renames them,
+  changes their role, sets a new password, or switches an account off. If a session ends (expired, or an admin changed
+  the account), the next action says so and the app returns to view-only.
 - **Map**: dots coloured by danger and sized by pixels; the selected fire's burning area, +1 h area and +3 h outline,
   its units with lines from their bases; airspace circles (teal low, violet high); optional raw pixels of the last 24 h.
   Refreshes every minute (units and airspace every 15 s). Keyboard: `Esc` back to the list, `P` pixel layer.
@@ -255,7 +289,8 @@ docker compose up --build
 ```
 
 Then open **http://localhost:8080** for the map, or http://localhost:8080/api/incidents for the raw API.
-The first forecasts appear about a minute after start-up.
+The first forecasts appear about a minute after start-up. To act, *Sign in* as `admin` with the local password set in
+[`docker-compose.yml`](docker-compose.yml) (for your machine only).
 
 - **Without a key**, the worker replays [`samples/firms_sample_synthetic.csv`](samples/firms_sample_synthetic.csv): a **synthetic** file, moved to today's date, that produces three incidents (Parnitha, North Evia, Rhodes), two filtered low-confidence pixels and one flagged industrial spot.
 - **With real data**: get a free [FIRMS MAP_KEY](https://firms.modaps.eosdis.nasa.gov/api/map_key/), copy `.env.example` to `.env`, set `FIRMS_MAP_KEY`, and run `docker compose up` again.
@@ -296,12 +331,23 @@ npm run dev
 | `GET /api/resources` · `GET /api/airspace?incidentId=` | The fleet with its state; live airspace reservations (GeoJSON areas) |
 | `GET /api/detections?hours=24&modisConfidenceAbove=70&viirsConfidence=nominal,high&includeIndustrial=false&includeOutsideArea=false` | Raw detections with a per-request confidence filter; outside Greece hidden by default |
 | `GET /api/public/fires` | The public map: fires of the last 7 days that are not closed, with status, rounded position, danger rating and last seen. Output-cached for 30 s |
-| `GET /api/operator/status` | `{ "configured": true }` when the server has an operator key, `false` when it is view-only for everyone |
 | `POST /api/public/reports` | Anyone: `{ "latitude": 38.05, "longitude": 23.8, "kind": "smoke", "note": "…" }` → 201 · 422 outside Greece or note too long · 429 above 3 per 10 minutes |
-| `GET /api/reports?hours=24&includeDismissed=false` | Reports with the nearest open fire within 3 km; `note` only with the operator key |
+| `GET /api/reports?hours=24&includeDismissed=false` | Reports with the nearest open fire within 3 km; `note` only when signed in |
 | `GET /health/live` · `GET /health/ready` | Liveness; readiness including PostgreSQL |
 
-Dispatcher actions (header `X-Operator-Key`; 401 without it, 403 when the server is read-only, 429 above 30 a minute):
+Accounts (the session is the `pyrolens_session` cookie):
+
+| Endpoint | Body | Outcomes |
+|---|---|---|
+| `GET /api/auth/me` | – | `{ "user": { "id", "username", "displayName", "role" } }`, or `{ "user": null }` when not signed in |
+| `POST /api/auth/login` | `{ "username": "maria.k", "password": "…" }` | 200 and the cookie · 401 · 429 after 10 tries in 5 minutes |
+| `POST /api/auth/logout` | – | 204 |
+| `POST /api/auth/password` | `{ "currentPassword": "…", "newPassword": "…" }` | 200 (other sessions end) · 422 |
+| `GET /api/users` | – | Admins: every account · 401 · 403 for dispatchers |
+| `POST /api/users` | `{ "username", "displayName", "role": "user", "password" }` | 201 · 409 username taken · 422 |
+| `PATCH /api/users/{id}` | Any of `{ "displayName", "role", "disabled", "newPassword" }` | 200 · 422 (e.g. demoting yourself) · 409 · 404 |
+
+Dispatcher actions (signed in, either role; 401 without a session, 429 above 30 a minute):
 
 | Endpoint | Body | Outcomes |
 |---|---|---|
@@ -376,6 +422,8 @@ builds the map, and builds both Docker images.
 - [x] **Fresh live data**: the site runs the jobs itself while someone is visiting; `job_runs` keeps every runner from repeating another's work
 - [ ] **LLM assistant**: incident summaries and draft announcements with structured output, fallback and human approval
 - [x] **Citizens**: public map served from cache, report form with spam limits, reports reviewed by dispatchers
+- [x] **Accounts and roles**: sign-in with dispatcher and admin roles, hashed passwords, sessions that end when an account changes
+- [ ] **Weekly summary**: an LLM writes a weekly summary of the fires as structured output
 - [ ] **Alerts**: radius-based alerts to subscribers through a queue with dead-lettering
 - [ ] **Scale**: k6 load tests (telemetry ingest, public map peak, resource races, airspace overlap) with before/after numbers
 - [x] **Live demo** on free tiers: Supabase (PostGIS), GitHub Actions (scheduled jobs), Render (API and map)
@@ -399,7 +447,8 @@ with one conditional `INSERT … ON CONFLICT DO UPDATE`. That way two processes 
 after each other, and the sidebar can say *"Satellites checked 3 min ago"* or *"Checking satellites now…"*.
 
 Secrets live only in the platforms: `DATABASE_URL` and `FIRMS_MAP_KEY` as GitHub repository secrets,
-`ConnectionStrings__PyroLens` and `Firms__MapKey` as Render environment variables. The app accepts the `postgresql://…` URL exactly as
+`ConnectionStrings__PyroLens`, `Firms__MapKey` and the first admin (`Auth__AdminUsername`, `Auth__AdminPassword`) as
+Render environment variables. The app accepts the `postgresql://…` URL exactly as
 Supabase shows it. Forecasts older than 7 days are deleted to stay well inside the 500 MB free database.
 The API starts even when the database is unreachable and reports it on `/health/ready`, so a bad setting never
 takes the map down. Without `Firms__MapKey` the site does not fetch anything itself (it never loads the sample file

@@ -130,7 +130,9 @@ docker compose down -v           # stop and delete the database data too
 Without a NASA key the worker reads [`samples/firms_sample_synthetic.csv`](../samples/firms_sample_synthetic.csv).
 With a key, put it in `.env` (see [`.env.example`](../.env.example)) and the worker downloads real fires.
 
-To unlock dispatcher actions locally, use the key `local-operator-key` (set in `docker-compose.yml`, for local use only).
+To act as a dispatcher locally, click *Sign in* and use the admin account from `docker-compose.yml`
+(`Auth__AdminUsername` and `Auth__AdminPassword`, for local use only). From its account menu, *Manage people* adds
+more accounts.
 
 ## 4. Docker from zero
 
@@ -232,7 +234,8 @@ services:
       dockerfile: src/PyroLens.Api/Dockerfile
     environment:
       ConnectionStrings__PyroLens: Host=db;Port=5432;...   # "db" is the database container's name
-      Operator__Key: local-operator-key
+      Auth__AdminUsername: admin            # the first admin, created at start if missing
+      Auth__AdminPassword: ...              # local only; on a real server, a secret you choose
     ports:
       - "8080:8080"                         # open http://localhost:8080
     depends_on:
@@ -520,7 +523,7 @@ disappears the moment a unit is sent. The cost is one extra query per board load
 
 [`Program.cs`](../src/PyroLens.Api/Program.cs) builds the web server in a few steps: register services, configure
 JSON (enums as text, geometries as GeoJSON), add health checks and a rate limiter, then the request pipeline
-(error handling → rate limiting → static files → endpoints). Migrations run in a background service
+(error handling → who is signed in → may they → rate limiting → static files → endpoints). Migrations run in a background service
 ([`DatabaseMigrationService.cs`](../src/PyroLens.Api/DatabaseMigrationService.cs)) that retries, so the API starts
 even if the database is briefly unreachable.
 
@@ -533,9 +536,74 @@ api.MapGet("/incidents/{id:long}/forecast", GetForecast);
 ASP.NET Core fills the method's parameters from the URL (`id`), the query string, the DI container (`PyroLensDbContext`)
 and the request body. Results are typed (`TypedResults.Ok(...)`, `NotFound`, `Problem`).
 
-Dispatcher actions are in [`OperationsEndpoints.cs`](../src/PyroLens.Api/OperationsEndpoints.cs). They run through an
-**endpoint filter** that compares the `X-Operator-Key` header with the configured key in constant time (so response
-time leaks nothing), and through the rate limiter (30 a minute per client).
+Dispatcher actions are in [`OperationsEndpoints.cs`](../src/PyroLens.Api/OperationsEndpoints.cs). Their group has
+`.RequireAuthorization(Policies.Dispatcher)` (only signed-in people) and `.RequireRateLimiting(...)` (30 a minute
+per client).
+
+### Sign-in and roles
+
+Two words that are easy to mix up: **authentication** answers *who are you?* (signing in), **authorization** answers
+*may you do this?* (roles). ASP.NET Core has a middleware for each, `UseAuthentication()` and `UseAuthorization()`.
+
+**Accounts** live in the `users` table ([migration 0007](../src/PyroLens.Infrastructure/Persistence/Migrations/0007_users.sql)),
+with a role: `user` (a dispatcher) or `admin`. [`UserService.cs`](../src/PyroLens.Infrastructure/Users/UserService.cs)
+signs people in and manages accounts; [`AuthEndpoints.cs`](../src/PyroLens.Api/AuthEndpoints.cs) puts that on the web.
+
+**Passwords are never stored.** [`PasswordHasher.cs`](../src/PyroLens.Core/Users/PasswordHasher.cs) keeps a *hash*:
+the result of a one-way function, so the password cannot be worked back from it. Three details make it a good hash
+for passwords:
+
+- **Slow on purpose**: PBKDF2 runs HMAC-SHA512 210,000 times. One check takes a fraction of a second, which nobody
+  notices when signing in, but someone who stole the table could try only a few guesses per second per processor.
+- **Salted**: 16 random bytes are mixed in for each password, so two people with the same password get different
+  hashes, and precomputed tables of common passwords are useless.
+- **Compared in constant time** (`CryptographicOperations.FixedTimeEquals`), so the time a check takes does not hint
+  how close a guess was.
+
+The stored text is `pbkdf2-sha512$210000$salt$hash`. Keeping the count in it means it can be raised later: an older
+hash still verifies, and is replaced the next time its owner signs in, while the password is at hand.
+
+**The session is a cookie.** After a right password, the server sends a cookie (`pyrolens_session`) that the browser
+returns with every request. It holds who you are (id, username, name, role, *security stamp*), **encrypted and signed**
+by ASP.NET Core *Data Protection*: you can neither read nor change it. Its settings, in `AuthEndpoints.ConfigureCookie`:
+
+- `HttpOnly`: page scripts cannot read it, so a script injected into the page could not steal it.
+- `SameSite=Strict`: the browser sends it only with requests from PyroLens itself. Another site cannot make your browser
+  act on PyroLens (an attack called *cross-site request forgery*).
+- `Secure` behind HTTPS: Render ends HTTPS at its proxy and forwards plain HTTP with `X-Forwarded-Proto: https`;
+  `UseForwardedHeaders` trusts that header, so the app knows the visitor used HTTPS and marks the cookie Secure.
+- A 401 or 403 answer instead of a redirect to a login page (an API has no login page; the web app shows its own form).
+
+**Roles become policies.** `Program.cs` defines two: `dispatcher` (any signed-in person) and `admin` (role `admin`).
+Endpoints name the policy they need. Without a session the answer is **401** (*sign in first*); signed in with the
+wrong role it is **403** (*not allowed*).
+
+**Sessions end when they should.** A cookie is valid until it expires, so how does switching an account off sign that
+person out? Each account has a **security stamp**, a random value that changes with a new password, a new role, or
+when the account is switched off. The cookie carries the stamp from sign-in. Every two minutes
+(`OnValidatePrincipal`) the server looks the account up: still active, same stamp? If not, the cookie is rejected and
+deleted. Two minutes keeps the database quiet while still acting quickly.
+
+**Keys that survive a restart.** Data Protection encrypts with keys it creates itself. By default it keeps them in a
+folder, but the free Render service starts on an empty disk after every deploy and every sleep: the keys would be
+lost and everyone signed out. [`DatabaseKeyRepository.cs`](../src/PyroLens.Api/DatabaseKeyRepository.cs) stores them
+in the `data_protection_keys` table instead. (On a brand-new database the log shows one error at start: ASP.NET Core
+loads the keys before the migration has created the table. It loads them again when they are first needed.)
+
+**Other details worth copying:**
+
+- An unknown username still runs a hash check (against a *decoy* hash), so *"no such user"* takes as long as *"wrong
+  password"*, and both get the same message: the answer does not reveal who has an account.
+- Sign-in is rate limited to 10 tries per 5 minutes per client.
+- Admins cannot demote or switch off themselves, and account changes take an advisory lock and check that the acting
+  admin is still one. Even two admins demoting each other at the same moment leave one.
+- The first admin comes from settings (`Auth__AdminUsername`, `Auth__AdminPassword`) and is created only if missing,
+  so changing the password in the app is not undone by the next restart.
+
+The tests run the real API over HTTP with cookies against PostgreSQL
+([`SignInApiTests.cs`](../tests/PyroLens.IntegrationTests/SignInApiTests.cs)), using `WebApplicationFactory`, which
+starts the app in memory. One of them signs in, starts a second copy of the app on the same database, and checks the
+cookie still works there.
 
 Health checks: `/health/live` ("the process is up", used by Render) and `/health/ready` ("and it can reach the
 database").
@@ -549,7 +617,7 @@ page anyone can open:
 - **Output caching** for the public map. In `Program.cs`, `AddOutputCache` defines a policy that keeps a response for
   30 seconds, and `.CacheOutput("public-map")` puts the endpoint behind it. The first visitor in each half minute
   runs the query; everyone else gets the stored answer (you can see an `Age` header on cached responses).
-- **Rate limiting per client** for reports: a second policy next to the operator one, 3 requests per 10 minutes per
+- **Rate limiting per client** for reports: another policy next to the dispatcher one, 3 requests per 10 minutes per
   IP address (`RateLimitPartition.GetFixedWindowLimiter`). The 4th request gets `429 Too Many Requests` without
   reaching the code.
 - **A honeypot**: the form has a field called `website`, hidden from people with CSS. Bots fill in every field, so a
@@ -571,8 +639,9 @@ checked by `tsc`) and **MapLibre GL** (the map, drawn with WebGL from vector til
 | File | Role |
 |---|---|
 | [`main.tsx`](../web/src/main.tsx) | Entry point: loads fonts and styles, renders `<App />` |
-| [`App.tsx`](../web/src/App.tsx) | Holds the state (selected fire, theme, operator key) and polls the API |
+| [`App.tsx`](../web/src/App.tsx) | Holds the state (selected fire, theme, who is signed in) and polls the API |
 | [`api.ts`](../web/src/api.ts) | Types that mirror the API, and functions that call it |
+| [`account.ts`](../web/src/account.ts) · [`AccountControl.tsx`](../web/src/components/AccountControl.tsx) · [`PeoplePanel.tsx`](../web/src/components/PeoplePanel.tsx) | Who is signed in (`useSession`), the sign-in card and account menu, and the admins' list of people |
 | [`usePolling.ts`](../web/src/usePolling.ts) | A hook: load now, then every N seconds; `reload()` after an action |
 | [`components/MapView.tsx`](../web/src/components/MapView.tsx) | The map: sources and layers, clicks, zoom, theme switch |
 | [`components/FireList.tsx`](../web/src/components/FireList.tsx) · [`FireDetail.tsx`](../web/src/components/FireDetail.tsx) | The sidebar: board and one fire |
@@ -664,8 +733,8 @@ dotnet test tests/PyroLens.IntegrationTests        # Docker Desktop must be runn
 - **Supabase** runs PostgreSQL with PostGIS. The app connects through Supabase's *session pooler*, using the
   `postgresql://…` address exactly as Supabase shows it ([`ConnectionStrings.cs`](../src/PyroLens.Infrastructure/Persistence/ConnectionStrings.cs) converts it).
 - **Render** ([`render.yaml`](../render.yaml)) builds the API Dockerfile on every push to `main` and serves
-  https://pyrolens.onrender.com. Settings: `ConnectionStrings__PyroLens`, `Firms__MapKey`, and optionally
-  `Operator__Key`.
+  https://pyrolens.onrender.com. Settings: `ConnectionStrings__PyroLens`, `Firms__MapKey`, and the first admin
+  (`Auth__AdminUsername`, `Auth__AdminPassword`).
 - **The website keeps itself fresh.** With `LiveRefresh__Enabled=true`,
   [`LiveRefreshService.cs`](../src/PyroLens.Api/LiveRefreshService.cs) wakes up every minute and asks `JobRunner` to
   run ingestion if it last started 10 minutes ago or more, and forecasts after 30. A free Render service sleeps after

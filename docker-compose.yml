@@ -26,8 +26,10 @@ services:
       dockerfile: src/PyroLens.Api/Dockerfile
     environment:
       ConnectionStrings__PyroLens: Host=db;Port=5432;Database=pyrolens;Username=pyrolens;Password=pyrolens
-      # Local development only: unlocks dispatcher actions in the console. Never reuse it on a public server.
-      Operator__Key: local-operator-key
+      # Local development only: the first admin, created at start if missing. Sign in with these, then add people
+      # under Manage people. Never reuse them on a public server; there, set your own as secrets.
+      Auth__AdminUsername: admin
+      Auth__AdminPassword: local-admin-password
     ports:
       - "8080:8080"
     depends_on:

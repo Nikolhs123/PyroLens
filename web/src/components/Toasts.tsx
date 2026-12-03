@@ -4,7 +4,7 @@ export interface Toast {
   id: string;
   title: string;
   body: string;
-  tone: 'fire' | 'report';
+  tone: 'fire' | 'report' | 'info';
   onOpen?: () => void;
 }
 

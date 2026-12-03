@@ -1,7 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
 using NetTopologySuite.Geometries;
 using PyroLens.Core.Incidents;
 using PyroLens.Core.Resources;
@@ -9,14 +6,6 @@ using PyroLens.Infrastructure.Operations;
 using PyroLens.Infrastructure.Persistence;
 
 namespace PyroLens.Api;
-
-public sealed class OperatorOptions
-{
-    public const string Section = "Operator";
-
-    /// <summary>Shared secret for dispatcher actions. Unset: the server is read-only.</summary>
-    public string? Key { get; set; }
-}
 
 public sealed record StatusChangeRequest(IncidentStatus From, IncidentStatus To, string? Note);
 
@@ -40,8 +29,7 @@ public sealed record AirspaceDto(
 
 public static class OperationsEndpoints
 {
-    public const string RateLimitPolicy = "operator";
-    private const int MaxActorLength = 40;
+    public const string RateLimitPolicy = "actions";
 
     public static RouteGroupBuilder MapOperationsEndpoints(this RouteGroupBuilder api)
     {
@@ -50,13 +38,9 @@ public static class OperationsEndpoints
         api.MapGet("/resources", ListResources);
         api.MapGet("/incidents/{id:long}/resources/suggestions", Suggestions);
         api.MapGet("/airspace", ListAirspace);
-        // Whether this server accepts an operator key at all, so the page can explain it instead of failing.
-        api.MapGet("/operator/status", (IOptions<OperatorOptions> options) =>
-            TypedResults.Ok(new { Configured = !string.IsNullOrEmpty(options.Value.Key) }));
 
-        // Writes: operator key and rate limit.
-        var ops = api.MapGroup("").AddEndpointFilter<OperatorKeyFilter>().RequireRateLimiting(RateLimitPolicy);
-        ops.MapGet("/operator", () => TypedResults.NoContent());
+        // Writes: signed-in dispatchers and admins, rate limited.
+        var ops = api.MapGroup("").RequireAuthorization(Policies.Dispatcher).RequireRateLimiting(RateLimitPolicy);
         ops.MapPost("/incidents/{id:long}/status", ChangeStatus);
         ops.MapPost("/resources/{id:long}/reserve", Reserve);
         ops.MapPost("/resources/{id:long}/assign", Assign);
@@ -109,13 +93,7 @@ public static class OperationsEndpoints
     private static async Task<IResult> CancelAirspace(long id, HttpContext http, AirspaceOperations airspace, CancellationToken ct) =>
         ToResult(await airspace.CancelAsync(id, Actor(http), ct), ToDto);
 
-    /// <summary>Who acted, for the timeline: the optional X-Operator-Name header, else "operator".</summary>
-    internal static string Actor(HttpContext http)
-    {
-        var name = new string(http.Request.Headers["X-Operator-Name"].ToString()
-            .Where(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '.').ToArray()).Trim();
-        return name.Length == 0 ? "operator" : name[..Math.Min(name.Length, MaxActorLength)];
-    }
+    private static string Actor(HttpContext http) => AuthEndpoints.Actor(http);
 
     private static IResult ToResult<T, TDto>(OperationResult<T> result, Func<T, TDto> map) => result.Outcome switch
     {
@@ -138,44 +116,4 @@ public static class OperationsEndpoints
         a.Id, a.IncidentId, a.Level, a.RadiusMeters,
         new DateTimeOffset(a.During.LowerBound, TimeSpan.Zero), new DateTimeOffset(a.During.UpperBound, TimeSpan.Zero),
         a.ReservedBy, a.Area);
-}
-
-/// <summary>Allows dispatcher actions only with the configured operator key (compared in constant time).</summary>
-public sealed class OperatorKeyFilter(IOptions<OperatorOptions> options) : IEndpointFilter
-{
-    public const string Header = "X-Operator-Key";
-
-    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        var key = options.Value.Key;
-        if (string.IsNullOrEmpty(key))
-        {
-            return TypedResults.Problem(
-                title: "Operator actions are disabled",
-                detail: "This server has no operator key configured, so it is read-only.",
-                statusCode: StatusCodes.Status403Forbidden);
-        }
-
-        if (!IsValid(context.HttpContext, key))
-        {
-            return TypedResults.Problem(
-                title: "Operator key required",
-                detail: $"Send the operator key in the {Header} header.",
-                statusCode: StatusCodes.Status401Unauthorized);
-        }
-
-        return await next(context);
-    }
-
-    /// <summary>Whether the request carries the configured key. Constant time, so the response time reveals nothing.</summary>
-    public static bool IsValid(HttpContext http, string? key)
-    {
-        if (string.IsNullOrEmpty(key))
-        {
-            return false;
-        }
-
-        var given = http.Request.Headers[Header].ToString();
-        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(key));
-    }
 }

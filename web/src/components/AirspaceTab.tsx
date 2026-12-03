@@ -8,13 +8,14 @@ const LEVEL_NAME: Record<AirspaceLevel, string> = { low: 'Low airspace (drones)'
 interface Props {
   incident: Incident;
   reservations: AirspaceReservation[];
-  operatorKey: string | null;
+  /** Signed in: the action buttons show. */
+  canAct: boolean;
   onResult: (ok: boolean, message: string) => void;
 }
 
 const clock = (iso: string) => localStamp(iso).split(', ')[1];
 
-export function AirspaceTab({ incident, reservations, operatorKey, onResult }: Props) {
+export function AirspaceTab({ incident, reservations, canAct, onResult }: Props) {
   const [level, setLevel] = useState<AirspaceLevel>('high');
   const [radiusKm, setRadiusKm] = useState(3);
   const [minutes, setMinutes] = useState(120);
@@ -24,16 +25,16 @@ export function AirspaceTab({ incident, reservations, operatorKey, onResult }: P
 
   const reserve = async (e: FormEvent) => {
     e.preventDefault();
-    if (!operatorKey) return;
+    if (!canAct) return;
     setBusy(true);
-    const result = await actions.reserveAirspace(operatorKey, incident.id, level, radiusKm * 1000, minutes);
+    const result = await actions.reserveAirspace(incident.id, level, radiusKm * 1000, minutes);
     setBusy(false);
     onResult(result.ok, result.ok ? `${LEVEL_NAME[level]} reserved, ${radiusKm} km around the fire.` : result.message);
   };
 
   const cancel = async (id: number) => {
-    if (!operatorKey) return;
-    const result = await actions.cancelAirspace(operatorKey, id);
+    if (!canAct) return;
+    const result = await actions.cancelAirspace(id);
     onResult(result.ok, result.ok ? 'Reservation cancelled.' : result.message);
   };
 
@@ -54,7 +55,7 @@ export function AirspaceTab({ incident, reservations, operatorKey, onResult }: P
                     {r.radiusMeters / 1000} km around the fire, {clock(r.startsAt)} to {clock(r.endsAt)}, by {r.reservedBy}
                   </span>
                 </span>
-                {operatorKey && (
+                {canAct && (
                   <button type="button" className="button small" onClick={() => cancel(r.id)}>
                     Cancel
                   </button>
@@ -65,7 +66,7 @@ export function AirspaceTab({ incident, reservations, operatorKey, onResult }: P
         )}
       </section>
 
-      {operatorKey && (
+      {canAct && (
         <form className="sentence-form" onSubmit={reserve}>
           <h3>Reserve airspace</h3>
           {!incident.acceptsResources && <p className="hint">Confirm the fire before reserving airspace.</p>}

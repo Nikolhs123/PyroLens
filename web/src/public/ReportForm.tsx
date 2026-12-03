@@ -8,9 +8,8 @@ interface Props {
   spot: Spot | null;
   onSpot: (spot: Spot) => void;
   onClose: () => void;
-  /** `dispatcher`: logged from the Reports tab (a call, a message); the wording changes and the key skips the spam limit. */
+  /** `dispatcher`: logged from the Reports tab (a call, a message); the wording changes, and signed in there is no spam limit. */
   variant?: 'public' | 'dispatcher';
-  operatorKey?: string | null;
   /** The report was stored; its id (null only when the server quietly dropped it as spam). */
   onSent?: (id: number | null) => void;
 }
@@ -19,7 +18,7 @@ const MAX_NOTE = 500;
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Three short steps: where, what, anything else. No name, no phone number. */
-export function ReportForm({ spot, onSpot, onClose, variant = 'public', operatorKey = null, onSent }: Props) {
+export function ReportForm({ spot, onSpot, onClose, variant = 'public', onSent }: Props) {
   const dispatcher = variant === 'dispatcher';
   const [kind, setKind] = useState<ReportKind>('smoke');
   const [note, setNote] = useState('');
@@ -54,7 +53,7 @@ export function ReportForm({ spot, onSpot, onClose, variant = 'public', operator
     if (!spot) return;
     setSending(true);
     setProblem(null);
-    const result = await submitReport({ ...spot, kind, note: note.trim() || undefined, website: website || undefined }, operatorKey);
+    const result = await submitReport({ ...spot, kind, note: note.trim() || undefined, website: website || undefined });
     setSending(false);
     if (result.ok) {
       if (onSent) {

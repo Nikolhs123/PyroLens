@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.HttpOverrides;
 using NetTopologySuite.IO.Converters;
 using PyroLens.Api;
 using PyroLens.Infrastructure;
@@ -10,7 +12,7 @@ using PyroLens.Infrastructure;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddPyroLensCore(builder.Configuration);
-builder.Services.Configure<OperatorOptions>(builder.Configuration.GetSection(OperatorOptions.Section));
+AddSignIn(builder);
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
@@ -24,19 +26,26 @@ var liveRefreshProblem = AddLiveRefresh(builder);
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("postgres", tags: ["ready"]);
 
-// Dispatcher actions: 30 a minute per client, which also slows down guessing the operator key.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    // Dispatcher and admin actions: 30 a minute per client.
     options.AddPolicy(OperationsEndpoints.RateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress(http),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 
+    // Signing in and changing a password: 10 tries per 5 minutes per client. A person who mistypes is fine;
+    // guessing passwords becomes hopeless (and each try costs the server a deliberately slow hash).
+    options.AddPolicy(AuthEndpoints.SignInPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress(http),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5), QueueLimit = 0 }));
+
     // Reports from the public: 3 per 10 minutes per client is plenty for a person and stops a script flooding the board.
-    // A dispatcher logging phone calls sends the operator key and is not limited.
+    // A signed-in dispatcher logging phone calls is not limited.
     options.AddPolicy(ReportEndpoints.SubmitPolicy, http =>
-        OperatorKeyFilter.IsValid(http, http.RequestServices.GetRequiredService<IOptions<OperatorOptions>>().Value.Key)
-            ? RateLimitPartition.GetNoLimiter("operator")
+        AuthEndpoints.IsSignedIn(http)
+            ? RateLimitPartition.GetNoLimiter("signed-in")
             : RateLimitPartition.GetFixedWindowLimiter(
                 ClientAddress(http),
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
@@ -53,8 +62,17 @@ if (liveRefreshProblem is not null)
     app.Logger.LogWarning("Live refresh is off: {Problem}", liveRefreshProblem);
 }
 
+// Render ends HTTPS at its proxy and forwards plain HTTP with X-Forwarded-Proto: https. Trusting that header makes
+// the request count as HTTPS, so the session cookie is marked Secure. Local runs stay on plain HTTP.
+var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto };
+forwarded.KnownNetworks.Clear();
+forwarded.KnownProxies.Clear();
+app.UseForwardedHeaders(forwarded);
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseRateLimiter();
 app.UseOutputCache();
 
@@ -84,8 +102,27 @@ var api = app.MapGroup("/api");
 api.MapPyroLensEndpoints();
 api.MapOperationsEndpoints();
 api.MapReportEndpoints();
+api.MapAuthEndpoints();
 
 app.Run();
+
+// Accounts with roles, signed in with a cookie. The cookie's keys are kept in the database (DatabaseKeyRepository),
+// so sessions survive restarts of the free web service.
+static void AddSignIn(WebApplicationBuilder builder)
+{
+    var section = builder.Configuration.GetSection(AuthOptions.Section);
+    builder.Services.Configure<AuthOptions>(section);
+    var settings = section.Get<AuthOptions>() ?? new AuthOptions();
+
+    builder.Services.AddDataProtection().SetApplicationName("PyroLens");
+    builder.Services.AddOptions<KeyManagementOptions>()
+        .Configure<IServiceScopeFactory>((o, scopes) => o.XmlRepository = new DatabaseKeyRepository(scopes));
+
+    builder.Services.AddAuthentication(AuthEndpoints.Scheme).AddCookie(o => AuthEndpoints.ConfigureCookie(o, settings));
+    builder.Services.AddAuthorizationBuilder()
+        .AddPolicy(Policies.Dispatcher, p => p.RequireAuthenticatedUser())
+        .AddPolicy(Policies.Admin, p => p.RequireAuthenticatedUser().RequireRole(Policies.Admin));
+}
 
 // The site runs the fire and weather jobs itself while awake (see LiveRefreshService). Only with real FIRMS data:
 // in File mode it would load the synthetic sample into the live database. Returns why it is off, if it was asked for.

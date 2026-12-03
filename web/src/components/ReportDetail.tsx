@@ -7,23 +7,24 @@ import { Icon } from './Icon';
 
 interface Props {
   report: Report;
-  operatorKey: string | null;
+  /** Signed in: the action buttons show. */
+  canAct: boolean;
   onOpenFire: (id: number) => void;
   onChanged: () => void;
   onBack: () => void;
 }
 
 /** One report from the public: where, what, the nearest fire, and (for dispatchers) the note and what to do with it. */
-export function ReportDetail({ report: r, operatorKey, onOpenFire, onChanged, onBack }: Props) {
+export function ReportDetail({ report: r, canAct, onOpenFire, onChanged, onBack }: Props) {
   const now = useNow(30_000);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => setMessage(null), [r.id]);
 
   const review = async (status: 'seen' | 'dismissed') => {
-    if (!operatorKey) return;
+    if (!canAct) return;
     setBusy(true);
-    const result = await actions.reviewReport(operatorKey, r.id, status);
+    const result = await actions.reviewReport(r.id, status);
     setBusy(false);
     setMessage({ ok: result.ok, text: result.ok ? (status === 'seen' ? 'Marked as seen.' : 'Dismissed.') : result.message });
     onChanged();
@@ -68,10 +69,10 @@ export function ReportDetail({ report: r, operatorKey, onOpenFire, onChanged, on
       {r.note ? (
         <blockquote className="note">“{r.note}”</blockquote>
       ) : (
-        <p className="hint">{operatorKey ? 'No note.' : 'Notes from the public are shown in operator mode only.'}</p>
+        <p className="hint">{canAct ? 'No note.' : 'Sign in to read the notes people send.'}</p>
       )}
 
-      {operatorKey && r.status !== 'dismissed' && (
+      {canAct && r.status !== 'dismissed' && (
         <div className="actions-row" role="group" aria-label="What to do with this report">
           {r.status === 'new' && (
             <button type="button" className="button primary" disabled={busy} onClick={() => review('seen')}>

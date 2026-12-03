@@ -17,7 +17,11 @@ public sealed class PostgisFixture : IAsyncLifetime
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
-    public async Task<ServiceProvider> CreateServicesAsync(DateTimeOffset now, Action<IServiceCollection>? configure = null)
+    public async Task<ServiceProvider> CreateServicesAsync(DateTimeOffset now, Action<IServiceCollection>? configure = null) =>
+        await CreateServicesAsync(await CreateDatabaseAsync(), now, configure);
+
+    /// <summary>A new empty database; returns its connection string.</summary>
+    public async Task<string> CreateDatabaseAsync()
     {
         var database = "test_" + Guid.NewGuid().ToString("N");
         await using (var admin = new NpgsqlConnection(_container.GetConnectionString()))
@@ -27,8 +31,12 @@ public sealed class PostgisFixture : IAsyncLifetime
             await create.ExecuteNonQueryAsync();
         }
 
-        var connectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = database }.ConnectionString;
+        return new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = database }.ConnectionString;
+    }
 
+    /// <summary>Services on an existing database, migrated.</summary>
+    public async Task<ServiceProvider> CreateServicesAsync(string connectionString, DateTimeOffset now, Action<IServiceCollection>? configure = null)
+    {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
