@@ -694,6 +694,17 @@ every hour while the site is up and asks for last week's summary. Weeks run Mond
 the week's start makes a second copy impossible, and `pg_try_advisory_lock` makes a second writer give up at once
 instead of waiting.
 
+**8. Tuning the prompt from real answers.** A fake model cannot tell you whether the text reads well; only real answers
+can. The first real summary (Groq, `openai/gpt-oss-120b`) got every number right but had three faults. It called 11
+fires "11 new fire detections" (there were 14 detections). Its fire notes repeated the place the page already shows
+and used a field name as a word: *"(pixel 1, max FRP 7 MW)"*. And it ended with a data note the facts do not support:
+that only wildfires were included. The fix was in the prompt, not the code. A short "what the numbers mean" section says
+a fire is not a detection and `maxFrpMw` is "heat up to 7 MW". One example shows a good fire note. A rule forbids
+conclusions the facts do not state. The next answers read *"Seen on 1 pixel with heat up to 7 MW, still unconfirmed."*
+and left the watch list empty instead of padding it. Two lessons: a model copies an example closely, so choose it with
+care; and every rule is paid for in tokens on every call (this change added about 270 input tokens), so add rules for
+faults you have actually seen.
+
 ## 12. The web app (React + TypeScript)
 
 Built with **Vite** (bundler and dev server), **React** (UI as components), **TypeScript** (JavaScript with types,
