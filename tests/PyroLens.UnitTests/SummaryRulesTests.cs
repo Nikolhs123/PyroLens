@@ -33,10 +33,79 @@ public sealed class SummaryRulesTests
 
         Assert.Empty(check.Problems);
         var summary = Assert.IsType<SummaryText>(check.Summary);
-        Assert.Equal("Four fires.", summary.Headline);
+        Assert.Equal("Four fires", summary.Headline);
         Assert.Equal(new FireNote(38, "The biggest fire."), Assert.Single(summary.Fires));
         Assert.Equal(["Fire #38 is still active."], summary.Watch);
         Assert.Null(summary.DataNote);
+    }
+
+    [Theory]
+    [InlineData("1‑8 December", "1-8 December")]
+    [InlineData("non‑wildfire heat", "non-wildfire heat")]
+    [InlineData("heat up to 11.5 MW", "heat up to 11.5 MW")]
+    [InlineData("44 fires — most of them small — were seen.", "44 fires, most of them small, were seen.")]
+    [InlineData("Quieter week—44 fires", "Quieter week, 44 fires")]
+    [InlineData("Quieter week – 44 fires", "Quieter week, 44 fires")]
+    [InlineData("3–9 August", "3–9 August")]
+    [InlineData("  two  spaces  ", "two spaces")]
+    public void Machine_typography_is_tidied(string text, string tidy)
+    {
+        Assert.Equal(tidy, SummaryRules.Tidy(text));
+    }
+
+    [Fact]
+    public void Every_text_is_tidied_and_the_headline_loses_its_full_stop()
+    {
+        var check = SummaryRules.Check(
+            Answer(
+                headline: "Quieter week — 44 fires.",
+                fires: """[{"fireId": 38, "summary": "Seen on 10 pixels, Thursday‑Friday."}]""",
+                watch: """["Fire #38 — still open."]""",
+                dataNote: "\"Some may be field burning.\""),
+            FireIds);
+
+        var summary = Assert.IsType<SummaryText>(check.Summary);
+        Assert.Equal("Quieter week, 44 fires", summary.Headline);
+        Assert.Equal("Seen on 10 pixels, Thursday-Friday.", Assert.Single(summary.Fires).Summary);
+        Assert.Equal(["Fire #38, still open."], summary.Watch);
+        Assert.Equal("Some may be field burning.", summary.DataNote);
+    }
+
+    [Fact]
+    public void A_note_that_names_its_own_fire_or_officialese_is_a_style_problem()
+    {
+        TopFire[] fires = [Top(38, "9 km southwest of Feres"), Top(18, "near Athens")];
+        var text = new SummaryText(
+            "Two fires",
+            "Two fires were seen.",
+            [new FireNote(38, "The fire southwest of feres had 3 pixels."), new FireNote(18, "Seen on Monday (#18).")],
+            "One unit was dispatched.",
+            [],
+            null);
+
+        var problems = SummaryRules.StyleProblems(text, fires);
+
+        Assert.Equal(3, problems.Count);
+        Assert.Contains(
+            "The note for fire 38 names its fire (\"9 km southwest of Feres\"). The page shows that just above the note, so start with what happened.",
+            problems);
+        Assert.Contains(problems, p => p.StartsWith("The note for fire 18 names its fire", StringComparison.Ordinal));
+        Assert.Contains("Write \"sent\", not \"dispatched\".", problems);
+    }
+
+    [Fact]
+    public void Plain_notes_and_fires_named_outside_the_notes_are_fine()
+    {
+        TopFire[] fires = [Top(38, "9 km southwest of Feres")];
+        var text = new SummaryText(
+            "The fire near Feres grew",
+            "The fire 9 km southwest of Feres (#38) was the biggest.",
+            [new FireNote(38, "The biggest this week, 10 pixels between Thursday and Saturday.")],
+            "Two engines were sent.",
+            ["Watch the fire 9 km southwest of Feres (#38)."],
+            null);
+
+        Assert.Empty(SummaryRules.StyleProblems(text, fires));
     }
 
     [Fact]
@@ -118,6 +187,7 @@ public sealed class SummaryRulesTests
         var feedback = SummaryPrompt.Feedback(["One.", "Two."]);
 
         Assert.Equal("That answer could not be used:\n- One.\n- Two.\nWrite the whole JSON object again with these fixed.", feedback);
+        Assert.StartsWith("That answer is right, but fix its wording:\n- One.", SummaryPrompt.Feedback(["One."], usable: true));
     }
 
     [Fact]
@@ -130,7 +200,7 @@ public sealed class SummaryRulesTests
         Assert.Equal(
             "2 satellite pixels at known industrial heat sources were left out.",
             SummaryRules.Quiet(Facts(industrialPixels: 2)).DataNote);
-        Assert.Contains("3–9 August 2026", SummaryRules.Quiet(quiet).Overview);
+        Assert.Equal("A quiet week: no fires and no reports", SummaryRules.Quiet(quiet).Headline);
     }
 
     [Fact]
@@ -143,6 +213,9 @@ public sealed class SummaryRulesTests
             FactWords.Flag(new Attention(AttentionRule.Danger, AttentionLevel.Urgent, From: FireDangerRating.High, To: FireDangerRating.VeryHigh)));
         Assert.Equal("forecast danger severe", FactWords.Flag(new Attention(AttentionRule.Danger, AttentionLevel.Urgent, To: FireDangerRating.Severe)));
     }
+
+    private static TopFire Top(long id, string place) =>
+        new(id, place, "detected", "Mon 7 Dec 13:21", "Mon 7 Dec 13:21", 1, 6.0, "low to moderate", 0, 0, []);
 
     private static WeeklyFacts Facts(int industrialPixels) => new(
         "3–9 August 2026", "Mon 3 Aug 00:00", "Mon 10 Aug 00:00", "Fri 14 Aug 09:00",

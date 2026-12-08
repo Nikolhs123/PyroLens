@@ -705,6 +705,16 @@ and left the watch list empty instead of padding it. Two lessons: a model copies
 care; and every rule is paid for in tokens on every call (this change added about 270 input tokens), so add rules for
 faults you have actually seen.
 
+**9. When the prompt is not enough.** The copied example made every fire note identical, which reads as machine-made.
+Asking for a duty officer's voice, with two different example notes, helped, but not every time: at low reasoning
+effort about half the answers still named the fire in its own note, and one wrote "Serre" for Serres. Raising the
+reasoning effort to medium tripled the output tokens and still slipped. What works is the same move as for facts: check
+in code what a program can see for certain. `SummaryRules.Tidy` replaces non-breaking hyphens and em dashes, which no
+dispatcher types. `SummaryRules.StyleProblems` finds a fire note that names its own fire and words like "dispatched";
+the service then sends a right answer back once with *"That answer is right, but fix its wording"*. Style problems are
+soft: if the rewording breaks a fact, the first answer is stored, so a summary is never lost to style. The price is a
+second call on some weeks (about 4,100 input tokens instead of 1,800), which the free plan absorbs easily.
+
 ## 12. The web app (React + TypeScript)
 
 Built with **Vite** (bundler and dev server), **React** (UI as components), **TypeScript** (JavaScript with types,

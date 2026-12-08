@@ -87,14 +87,14 @@ public sealed class SummaryTests(PostgisFixture postgis)
         Assert.Equal(SummaryKind.OnDemand, stored.Kind);
         Assert.Equal("Maria", stored.CreatedBy);
         Assert.Equal("fake/model-1", stored.Model);
-        Assert.Equal("A busy week near Parnitha.", stored.Summary.Headline);
+        Assert.Equal("A busy week near Parnitha", stored.Summary.Headline); // tidied: no full stop in a headline
         Assert.Equal(env.Parnitha, Assert.Single(stored.Summary.Fires).FireId);
         Assert.Equal(3, stored.Facts.Fires.Seen);
         Assert.Equal((1200, 300, 1), (stored.InputTokens, stored.OutputTokens, stored.Attempts));
         Assert.Equal("7–14 August 2026", stored.Period);
 
         var listed = Assert.Single(await env.Summaries.ListAsync(10, default));
-        Assert.Equal("A busy week near Parnitha.", listed.Headline);
+        Assert.Equal("A busy week near Parnitha", listed.Headline);
     }
 
     [Fact]
@@ -115,6 +115,43 @@ public sealed class SummaryTests(PostgisFixture postgis)
         Assert.Contains("fireId 999 is not in the facts", retry[3].Text);
 
         var stored = (await env.Summaries.GetAsync(result.Id!.Value, default))!;
+        Assert.Equal(2, stored.Attempts);
+        Assert.Equal((2400, 600), (stored.InputTokens, stored.OutputTokens));
+    }
+
+    [Fact]
+    public async Task A_right_but_stiff_answer_is_reworded_once()
+    {
+        var model = new FakeModel();
+        await using var env = await CreateAsync(model);
+        model.Answers.Enqueue(turns => Answer(Valid(FireIdsIn(turns)[0], note: "Two engines were dispatched.")));
+        model.Answers.Enqueue(turns => Answer(Valid(FireIdsIn(turns)[0])));
+
+        var result = await env.Summaries.WriteNowAsync("Maria", default);
+
+        Assert.Equal(SummaryOutcome.Written, result.Outcome);
+        var feedback = model.Calls[1][3].Text;
+        Assert.StartsWith("That answer is right, but fix its wording:", feedback);
+        Assert.Contains("Write \"sent\", not \"dispatched\".", feedback);
+
+        var stored = (await env.Summaries.GetAsync(result.Id!.Value, default))!;
+        Assert.Equal("The biggest fire of the week.", Assert.Single(stored.Summary.Fires).Summary);
+        Assert.Equal(2, stored.Attempts);
+    }
+
+    [Fact]
+    public async Task A_right_answer_stands_when_its_rewording_breaks()
+    {
+        var model = new FakeModel();
+        await using var env = await CreateAsync(model);
+        model.Answers.Enqueue(turns => Answer(Valid(FireIdsIn(turns)[0], note: "Two engines were dispatched.")));
+        model.Answers.Enqueue(_ => Answer("not json"));
+
+        var result = await env.Summaries.WriteNowAsync("Maria", default);
+
+        Assert.Equal(SummaryOutcome.Written, result.Outcome);
+        var stored = (await env.Summaries.GetAsync(result.Id!.Value, default))!;
+        Assert.Equal("Two engines were dispatched.", Assert.Single(stored.Summary.Fires).Summary);
         Assert.Equal(2, stored.Attempts);
         Assert.Equal((2400, 600), (stored.InputTokens, stored.OutputTokens));
     }
@@ -213,11 +250,11 @@ public sealed class SummaryTests(PostgisFixture postgis)
 
     private static ModelAnswer Answer(string text) => new(text, "fake/model-1", 1200, 300, CutOff: false);
 
-    private static string Valid(long fireId) => JsonSerializer.Serialize(new
+    private static string Valid(long fireId, string note = "The biggest fire of the week.") => JsonSerializer.Serialize(new
     {
         headline = "A busy week near Parnitha.",
         overview = "Three fires were seen, all new this week.",
-        fires = new[] { new { fireId, summary = "The biggest fire of the week." } },
+        fires = new[] { new { fireId, summary = note } },
         response = "One engine was sent.",
         watch = new[] { "Keep an eye on the confirmed fire." },
         dataNote = (string?)null,

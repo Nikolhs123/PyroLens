@@ -306,6 +306,17 @@ public sealed class SummaryService(
 
         int inputTokens = 0, outputTokens = 0;
         IReadOnlyList<string> problems = [];
+        (SummaryText Text, string Model)? usable = null;
+
+        async Task<SummaryRunResult> StoreAsync(SummaryText text, string modelName, int attempts)
+        {
+            var id = await SaveAsync(kind, period, by, modelName, facts, text, inputTokens, outputTokens, attempts, ct);
+            logger.LogInformation(
+                "Summary {Id} for {Period} written by {Model} in {Attempts} attempt(s), {Input} tokens in, {Output} out",
+                id, period.Label, modelName, attempts, inputTokens, outputTokens);
+            return new SummaryRunResult(SummaryOutcome.Written, id);
+        }
+
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             ModelAnswer answer;
@@ -329,11 +340,25 @@ public sealed class SummaryService(
 
             if (check.Summary is { } text)
             {
-                var id = await SaveAsync(kind, period, by, answer.Model, facts, text, inputTokens, outputTokens, attempt, ct);
-                logger.LogInformation(
-                    "Summary {Id} for {Period} written by {Model} in {Attempts} attempt(s), {Input} tokens in, {Output} out",
-                    id, period.Label, answer.Model, attempt, inputTokens, outputTokens);
-                return new SummaryRunResult(SummaryOutcome.Written, id);
+                var style = SummaryRules.StyleProblems(text, facts.TopFires);
+                if (style.Count == 0 || attempt == MaxAttempts)
+                {
+                    return await StoreAsync(text, answer.Model, attempt);
+                }
+
+                // Right but stiff: keep it, and ask once more for better wording.
+                usable = (text, answer.Model);
+                logger.LogInformation("Summary for {Period}: attempt {Attempt} is usable; asking for better wording: {Problems}", period.Label, attempt, string.Join(" ", style));
+                conversation.Add(new ChatTurn(TurnRole.Assistant, answer.Text));
+                conversation.Add(new ChatTurn(TurnRole.User, SummaryPrompt.Feedback(style, usable: true)));
+                continue;
+            }
+
+            if (usable is { } kept)
+            {
+                // The rewording broke something the first answer had right, so the first answer stands.
+                logger.LogWarning("Summary for {Period}: the reworded answer failed the checks, keeping the first: {Problems}", period.Label, string.Join(" ", check.Problems));
+                return await StoreAsync(kept.Text, kept.Model, attempt);
             }
 
             problems = check.Problems;

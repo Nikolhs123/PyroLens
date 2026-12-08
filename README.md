@@ -198,6 +198,10 @@ flowchart LR
   the model was given; texts must be non-empty and short enough; an answer cut off at the token limit is refused. If
   anything is wrong, the model gets its answer back with the list of problems and one more try. A second failure stores
   nothing: no summary beats a wrong one.
+- **Written like a person, not a model.** The prompt asks for a duty officer's plain voice, and the code makes sure of
+  what it can: machine typography (non-breaking hyphens, em dashes, a full stop after the headline) is tidied away, and a
+  right answer whose fire notes repeat the place shown above them, or that says "dispatched" for "sent", is sent back
+  once for better wording. If the rewording breaks anything, the first answer stands: style never costs a summary.
 - **Nothing personal leaves the server.** Only counts, statuses and town names go to the model: no dispatcher names
   and no notes from the public, which also means no text from outside that could carry instructions to the model.
 - **Quiet weeks cost nothing.** A week with no fire, report or unit sent gets a fixed text without calling a model.
@@ -449,8 +453,8 @@ conflict); a report near a fire flags it until it is dismissed or 6 hours old.
 Weekly summaries, with a fake model in place of the real one: the facts count a confirmed fire, a unit sent, airspace
 and two reports, name the biggest fire by its town, and contain no dispatcher name or report note; a checked answer is
 stored with its facts and tokens; **an answer about a fire that does not exist is sent back once with the problem and
-fixed**; two bad answers store nothing; a quiet week is written without the model, and only once; **two summaries at
-once: the second is told to wait**. The real HTTP request the OpenAI SDK sends is caught by a fake handler and checked:
+fixed**; a right but stiff answer is reworded once, and kept if the rewording breaks; two bad answers store nothing; a
+quiet week is written without the model, and only once; **two summaries at once: the second is told to wait**. The real HTTP request the OpenAI SDK sends is caught by a fake handler and checked:
 the Groq address, the key as a bearer token, `reasoning_effort`, and `response_format` with the schema and
 `strict: true`. Unit tests cover every check on the model's answer, Monday-to-Monday weeks in Greek time (including the
 clock change) and the same town names as the web app.

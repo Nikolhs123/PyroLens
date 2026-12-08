@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace PyroLens.Core.Summaries;
 
@@ -21,8 +22,9 @@ public sealed record SummaryCheck(SummaryText? Summary, IReadOnlyList<string> Pr
 /// Checks the model's answer. Strict JSON schema mode already guarantees the shape; this checks what a schema cannot:
 /// sensible lengths, how many items, and that every fire it writes about is one of the fires it was given. A model can
 /// make up a number as easily as a sentence, and a summary about fire #999 would send a dispatcher to nothing.
+/// Every text is also <see cref="Tidy">tidied</see> first, so the stored summary does not read as machine-made.
 /// </summary>
-public static class SummaryRules
+public static partial class SummaryRules
 {
     public const int MaxHeadline = 160;
     public const int MaxParagraph = 1000;
@@ -73,21 +75,97 @@ public static class SummaryRules
             var dataNote = OptionalText(root, "dataNote", MaxDataNote, problems);
 
             return problems.Count == 0
-                ? new SummaryCheck(new SummaryText(headline!, overview!, fires, response!, watch, dataNote), [])
+                ? new SummaryCheck(new SummaryText(WithoutFullStop(headline!), overview!, fires, response!, watch, dataNote), [])
                 : new SummaryCheck(null, problems);
         }
     }
 
+    /// <summary>
+    /// Undoes typography that gives machine-written text away and that no dispatcher types: non-breaking hyphens and
+    /// spaces (some models use them everywhere, as in "1‑8 December") and dashes used as punctuation, which become
+    /// commas. An en dash between two numbers, as in "3–9 August", is left alone.
+    /// </summary>
+    public static string Tidy(string text)
+    {
+        var tidy = text
+            .Replace('‐', '-').Replace('‑', '-')
+            .Replace(' ', ' ').Replace(' ', ' ').Replace(' ', ' ').Replace(' ', ' ');
+        tidy = PunctuationDash().Replace(tidy, ", ");
+        return Spaces().Replace(tidy, " ").Trim();
+    }
+
+    /// <summary>
+    /// Faults of style, not of fact: the answer can be used, but reads as machine-written. They are worth one more try
+    /// and never a reason to fail. Only what a program can see for certain is listed: a fire note that names its own
+    /// fire (the page shows the place just above the note), and officialese the prompt asks the model to avoid.
+    /// </summary>
+    public static IReadOnlyList<string> StyleProblems(SummaryText text, IReadOnlyCollection<TopFire> fires)
+    {
+        var problems = new List<string>();
+        foreach (var note in text.Fires)
+        {
+            if (fires.FirstOrDefault(f => f.Id == note.FireId) is not { } fire)
+            {
+                continue;
+            }
+
+            if (note.Summary.Contains($"#{fire.Id}", StringComparison.Ordinal) || Mentions(note.Summary, Town(fire.Place)))
+            {
+                problems.Add(
+                    $"The note for fire {fire.Id} names its fire (\"{fire.Place}\"). The page shows that just above the note, so start with what happened.");
+            }
+        }
+
+        var everything = string.Join(" ", [text.Headline, text.Overview, text.Response, .. text.Watch, .. text.Fires.Select(f => f.Summary), text.DataNote ?? ""]);
+        foreach (var (word, plain) in Officialese)
+        {
+            if (Mentions(everything, word))
+            {
+                problems.Add($"Write \"{plain}\", not \"{word}\".");
+            }
+        }
+
+        return problems;
+    }
+
+    private static readonly (string Word, string Plain)[] Officialese = [("dispatched", "sent"), ("deployed", "sent")];
+
+    /// <summary>"6 km northeast of Soufli" is Soufli, "near Athens" is Athens (see <c>GreekPlaces.Place.Describe</c>).</summary>
+    private static string Town(string place)
+    {
+        var of = place.LastIndexOf(" of ", StringComparison.Ordinal);
+        if (of >= 0)
+        {
+            return place[(of + 4)..];
+        }
+
+        return place.StartsWith("near ", StringComparison.Ordinal) ? place[5..] : place;
+    }
+
+    private static bool Mentions(string text, string word) =>
+        word.Length > 0 && Regex.IsMatch(text, $@"\b{Regex.Escape(word)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     /// <summary>A week with nothing in it is written without a model: there is nothing to put into words.</summary>
     public static SummaryText Quiet(WeeklyFacts facts) => new(
-        "A quiet week: no fires seen, nothing reported.",
-        $"Satellites saw no fires in Greece in {facts.Period}, and nobody sent a report.",
+        "A quiet week: no fires and no reports",
+        "Satellites saw no fires in Greece, and nobody sent a report.",
         [],
-        "No units were sent and no airspace was reserved.",
+        "No units went out and no airspace was reserved.",
         [],
         facts.Fires.IndustrialPixels > 0
             ? $"{facts.Fires.IndustrialPixels} satellite pixels at known industrial heat sources were left out."
             : null);
+
+    /// <summary>A headline is a title: "Quieter week, 44 fires", not "Quieter week, 44 fires.".</summary>
+    private static string WithoutFullStop(string headline) =>
+        headline.EndsWith('.') && !headline.EndsWith("..", StringComparison.Ordinal) ? headline[..^1].TrimEnd() : headline;
+
+    /// <summary>An em dash anywhere, or an en dash with spaces around it: " — ", "—", " – ".</summary>
+    [GeneratedRegex(@"\s*—\s*|\s+–\s+")]
+    private static partial Regex PunctuationDash();
+
+    [GeneratedRegex(@" {2,}")]
+    private static partial Regex Spaces();
 
     private static SummaryCheck Failed(string problem) => new(null, [problem]);
 
@@ -99,7 +177,7 @@ public static class SummaryRules
             return null;
         }
 
-        var text = value.GetString()!.Trim();
+        var text = Tidy(value.GetString()!);
         if (text.Length == 0)
         {
             problems.Add($"\"{name}\" is empty.");
@@ -131,7 +209,7 @@ public static class SummaryRules
             return null;
         }
 
-        var text = value.GetString()!.Trim();
+        var text = Tidy(value.GetString()!);
         if (text.Length > max)
         {
             problems.Add($"\"{name}\" has {text.Length} characters; keep it under {max}.");
@@ -165,7 +243,7 @@ public static class SummaryRules
                 continue;
             }
 
-            var summary = summaryValue.GetString()!.Trim();
+            var summary = Tidy(summaryValue.GetString()!);
             if (!known.Contains(id))
             {
                 problems.Add(known.Count == 0
@@ -207,7 +285,7 @@ public static class SummaryRules
 
         foreach (var item in watch.EnumerateArray())
         {
-            var text = item.ValueKind == JsonValueKind.String ? item.GetString()!.Trim() : "";
+            var text = item.ValueKind == JsonValueKind.String ? Tidy(item.GetString()!) : "";
             if (text.Length == 0)
             {
                 problems.Add("Each point in \"watch\" must be a non-empty string.");
