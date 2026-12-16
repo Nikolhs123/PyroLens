@@ -594,7 +594,10 @@ loads the keys before the migration has created the table. It loads them again w
 
 - An unknown username still runs a hash check (against a *decoy* hash), so *"no such user"* takes as long as *"wrong
   password"*, and both get the same message: the answer does not reveal who has an account.
-- Sign-in is rate limited to 10 tries per 5 minutes per client.
+- Sign-in is rate limited to 10 tries per 5 minutes per client. Who the client is needs care behind a proxy, where every
+  connection comes from the proxy itself. `X-Forwarded-For` is no answer: proxies add to whatever the caller sent, so
+  someone could make up a new address for every guess. The app reads only the header named in `ClientAddress__Header`,
+  which on Render is `CF-Connecting-IP`, because Cloudflare writes that one itself. Set it only behind a proxy that does.
 - Admins cannot demote or switch off themselves, and account changes take an advisory lock and check that the acting
   admin is still one. Even two admins demoting each other at the same moment leave one.
 - The first admin comes from settings (`Auth__AdminUsername`, `Auth__AdminPassword`) and is created only if missing,

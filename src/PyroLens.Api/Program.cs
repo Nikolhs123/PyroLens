@@ -27,6 +27,9 @@ builder.Services.AddHostedService<WeeklySummaryService>();
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("postgres", tags: ["ready"]);
 
+// The header in which the hosting proxy puts the visitor's address. Empty when there is no proxy.
+var clientAddressHeader = builder.Configuration["ClientAddress:Header"];
+
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -62,6 +65,9 @@ builder.Services.AddOutputCache(options =>
     options.AddPolicy(ReportEndpoints.PublicCachePolicy, policy => policy.Expire(TimeSpan.FromSeconds(30))));
 
 var app = builder.Build();
+
+app.Logger.LogInformation("Rate limits tell visitors apart by {Source}",
+    string.IsNullOrEmpty(clientAddressHeader) ? "the connection's address" : $"the {clientAddressHeader} header");
 
 if (liveRefreshProblem is not null)
 {
@@ -154,10 +160,12 @@ static string? AddLiveRefresh(WebApplicationBuilder builder)
     return null;
 }
 
-// Behind Render's proxy every request comes from the proxy; the first X-Forwarded-For entry is the client.
-static string ClientAddress(HttpContext http) =>
-    http.Request.Headers["X-Forwarded-For"].ToString().Split(',')[0].Trim() is { Length: > 0 } forwarded
-        ? forwarded
+// Who a request comes from, for the rate limits. Behind a proxy every connection comes from the proxy, so the address is
+// read from the one header that proxy sets itself. Never from X-Forwarded-For: proxies add to what the caller sent, so a
+// caller who makes up a new first entry each time would never reach a limit.
+string ClientAddress(HttpContext http) =>
+    !string.IsNullOrEmpty(clientAddressHeader) && http.Request.Headers[clientAddressHeader].ToString() is { Length: > 0 } address
+        ? address
         : http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
 public partial class Program;

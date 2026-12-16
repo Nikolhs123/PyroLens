@@ -15,6 +15,10 @@ services:
       # The ASP.NET image listens on 8080; tell Render which port to route to.
       - key: PORT
         value: "8080"
+      # Render's traffic comes through Cloudflare, which writes the visitor's address here and overwrites anything the
+      # visitor sent under this name. The rate limits count by it; without it all visitors would share one limit.
+      - key: ClientAddress__Header
+        value: CF-Connecting-IP
       # Same Postgres URL as the DATABASE_URL GitHub secret; you paste it when creating the Blueprint.
       - key: ConnectionStrings__PyroLens
         sync: false

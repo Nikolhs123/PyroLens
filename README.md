@@ -540,6 +540,10 @@ FIRMS products and fetch bounding box, poll interval, confidence rule, industria
 (`Forecast:DroughtFactor`, 1–10, default 8) and fuel load (`Forecast:FuelLoadTonnesPerHectare`, default 12 t/ha).
 Any value can be overridden with an environment variable, e.g. `Clustering__ClusterDistanceMeters=1000`.
 
+Rate limits (API): `ClientAddress__Header` names the header in which your hosting proxy puts the visitor's address
+(`CF-Connecting-IP` on Render). Leave it empty when there is no proxy, and never use a header that visitors can write
+themselves, such as `X-Forwarded-For`.
+
 Weekly summaries (API): `Llm__ApiKey` (off when empty), `Llm__BaseUrl` (default Groq's
 `https://api.groq.com/openai/v1`), `Llm__Model` (default `openai/gpt-oss-120b`), `Llm__ReasoningEffort` (`low`; empty
 for models without it), `Llm__MaxOutputTokens` (2500, reasoning included), `Llm__Timeout` (60 s), `Llm__Weekly`
