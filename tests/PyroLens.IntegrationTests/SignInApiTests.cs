@@ -92,6 +92,38 @@ public sealed class SignInApiTests(PostgisFixture postgis)
     }
 
     [Fact]
+    public async Task A_made_up_forwarded_address_does_not_dodge_the_sign_in_limit()
+    {
+        await using var api = await StartAsync();
+        var client = api.Client();
+
+        var answers = new List<HttpStatusCode>();
+        for (var i = 0; i < 11; i++)
+        {
+            answers.Add(await GuessAsync(client, ("X-Forwarded-For", $"203.0.113.{i}")));
+        }
+
+        Assert.All(answers.Take(10), s => Assert.Equal(HttpStatusCode.Unauthorized, s));
+        Assert.Equal(HttpStatusCode.TooManyRequests, answers[10]);
+    }
+
+    [Fact]
+    public async Task Behind_the_proxy_each_visitor_has_their_own_sign_in_limit()
+    {
+        await using var api = await StartAsync(configure: web => web.UseSetting("ClientAddress:Header", "CF-Connecting-IP"));
+        var client = api.Client();
+
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, await GuessAsync(client, ("CF-Connecting-IP", "203.0.113.7")));
+        }
+
+        // The same visitor is stopped, also with a made-up X-Forwarded-For. Somebody else can still sign in.
+        Assert.Equal(HttpStatusCode.TooManyRequests, await GuessAsync(client, ("CF-Connecting-IP", "203.0.113.7"), ("X-Forwarded-For", "198.51.100.1")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await GuessAsync(client, ("CF-Connecting-IP", "203.0.113.8")));
+    }
+
+    [Fact]
     public async Task An_admin_adds_a_person_and_switching_them_off_ends_their_session()
     {
         await using var api = await StartAsync();
@@ -183,6 +215,22 @@ public sealed class SignInApiTests(PostgisFixture postgis)
         await using var scope = second.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PyroLensDbContext>();
         Assert.Equal(1, await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM data_protection_keys""").SingleAsync());
+    }
+
+    /// <summary>One wrong guess at a password, sent with the given headers.</summary>
+    private static async Task<HttpStatusCode> GuessAsync(HttpClient client, params (string Name, string Value)[] headers)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { username = "nobody", password = "a wrong guess" }),
+        };
+        foreach (var (name, value) in headers)
+        {
+            request.Headers.Add(name, value);
+        }
+
+        using var response = await client.SendAsync(request);
+        return response.StatusCode;
     }
 
     private static async Task<string?> DisplayName(HttpClient client)
